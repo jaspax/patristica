@@ -2,10 +2,10 @@
  "work_id": "mt-eng/ogpg/vol-087-pt3/sophronius-opera",
  "anchor": "ogpg/vol-087-pt3/sophronius-opera",
  "method": "7c99b01da01bd8eb",
- "anchor_cuts": "d4711f8f4e3a195a",
+ "anchor_cuts": "c443fb887d2d64b0",
  "words": "48ee9c085d4e7d1c",
  "model": "voyage/voyage-4-large",
- "stats": {"beads": 4329, "calibration": [0.7923, 0.1317], "converged": false, "fallback_paragraphs": 0, "one_one": 0.9942, "one_one_anchored": 0.9931, "one_one_provisional": 0.7711, "rounds": 4, "units": 4333},
+ "stats": {"beads": 4060, "calibration": [0.7664, 0.1464], "converged": false, "fallback_paragraphs": 14, "kept": "provisional", "one_one": 0.99, "one_one_anchored": 0.9486, "one_one_provisional": 0.9856, "rounds": 4, "span": [288, 4374], "units": 4187},
  "paragraphs": {
   "ogpg.vol-087-pt3.c3217.1": {"words": "58e4808fb6f0b3c4", "starts": [0, 20, 61, 84, 100, 132, 192, 216, 240, 260, 300, 314, 333]},
   "ogpg.vol-087-pt3.c3219.1": {"words": "c88e44b3db495b01", "starts": [0, 30]},
