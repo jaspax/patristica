@@ -1,0 +1,18 @@
+{
+ "work_id": "mt-eng/csel/stoa0114a/stoa011/opp-lat1",
+ "anchor": "csel/stoa0114a/stoa011/opp-lat1",
+ "method": "7c99b01da01bd8eb",
+ "anchor_cuts": "eab0b5fd3042862c",
+ "words": "17dc918101d580b4",
+ "model": "voyage/voyage-4-large",
+ "stats": {"beads": 84, "calibration": [0.5121, 0.2183], "converged": false, "fallback_paragraphs": 0, "one_one": 1.0, "one_one_anchored": 1.0, "one_one_provisional": 0.8571, "rounds": 4, "units": 84},
+ "paragraphs": {
+  "stoa0114a.stoa011": {"words": "8749fccbcaf39d8a", "starts": [0]},
+  "stoa0114a.stoa011.1": {"words": "370249bea34ec9a2", "starts": [0, 30, 73, 112, 136, 170, 193, 207, 229, 249, 285]},
+  "stoa0114a.stoa011.2": {"words": "d3efe5d3bac601c3", "starts": [0, 47, 89, 101, 127, 153, 191, 226, 264, 300, 336, 358, 385, 413, 449, 473]},
+  "stoa0114a.stoa011.3": {"words": "63e97d04883dd1bb", "starts": [0, 40, 77, 107, 139, 177, 208, 223, 254, 265, 285, 329, 369, 413, 437, 490, 509, 533, 561, 590, 618, 662, 696, 744, 759, 783]},
+  "stoa0114a.stoa011.4": {"words": "edb69dce6f1033e7", "starts": [0, 28, 46, 73, 105, 136, 170, 201, 234, 280, 322, 356, 373, 401, 441, 479, 521, 553, 587, 630, 661]},
+  "stoa0114a.stoa011.5": {"words": "f9b86413a6887001", "starts": [0, 53, 89, 131, 156, 173, 209, 237]},
+  "stoa0114a.stoa011.6": {"words": "27252da419e3bb1a", "starts": [0]}
+ }
+}
