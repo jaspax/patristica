@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "group": "csel/stoa0114a/stoa011/opp-lat1",
+ "pivot": "mt-eng/csel/stoa0114a/stoa011/opp-lat1",
+ "groups": 84,
+ "inputs": "3581c36fe377b594",
+ "run": {"aligner": 2, "date": "2026-11-28", "method": "pivot star; banded monotonic DP over unit vectors (vecalign-style beads up to 4:1, baseline-corrected cosine), mutual-nearest-neighbour anchors, re-alignment of unaligned blocks", "models": ["voyage/voyage-4-large"], "params": {"anchor_margin": 0.25, "band": 24, "block": 1024, "full_cells": 4000000, "margin": 0.05, "merge_penalty": 0.06, "min_run": 3, "passes": 3, "prior": 0.0, "size_weight": 0.5}, "script": "scripts.align"},
+ "members": [
+  {"work_id": "csel/stoa0114a/stoa011/opp-lat1", "units": 84, "ids": "279c54aab3888143", "inputs": "ba77be608c2b6d1d", "spans": "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++", "conf": "999999999999999999999999999999999999999999999999999999999999999999999999999999999999"},
+  {"work_id": "mt-eng/csel/stoa0114a/stoa011/opp-lat1", "units": 84, "ids": "6a7607867ec46fa8", "inputs": "eafc52f33ec37ec5", "spans": "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++", "conf": "999999999999999999999999999999999999999999999999999999999999999999999999999999999999"}
+ ]
+}
