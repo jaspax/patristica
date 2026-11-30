@@ -260,6 +260,12 @@ _FOOTER_START = re.compile(rf"^(?:\d{{1,3}}\s+)?(?:[IV]{{1,3}}\s+)?(?:{_BOOKS})\
 _SCANNER = re.compile(r"Digitized by|Google$")
 # The footer is looked for in the bottom part of the page only.
 FOOTER_FROM = 0.6
+# A notes block's heading (Variorum notae, Notae) starts the notes wherever it is.
+_NOTES_HEAD = re.compile(r"^(?:VARI|NOT[ÆAE]\b|Not[æae]\b)")
+# The editors' Latin apparatus in the footer: a numbered note opening in Latin,
+# or a line naming manuscripts and editions (#820).
+_APPARATUS = re.compile(r"^\(\d{1,3}\)\s*[A-Za-z]|\b(?:mss?|codd?|Editi|editi|Antiqui|Alii|"
+                        r"Reg|Colb|Vat|legitur|legunt|addit|omittit|deest)\b")
 
 
 def _mostly_latin(line: str) -> bool:
@@ -267,20 +273,38 @@ def _mostly_latin(line: str) -> bool:
     return latin >= 8 and latin > 2 * greek
 
 
+def _dedupe_table_rows(lines: list[str]) -> list[str]:
+    """Drop a table row the vote kept twice: flattened, then again with ``|``
+    between its cells (the readers render tables differently, #820)."""
+    norm = lambda s: " ".join(s.replace("|", " ").split())  # noqa: E731
+    out = []
+    for i, ln in enumerate(lines):
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if "|" not in ln and "|" in nxt and len(norm(nxt).split()) >= 2 \
+                and (norm(ln) + " ").startswith(norm(nxt) + " "):
+            continue
+        out.append(ln)
+    return out
+
+
 def clean(text: str) -> tuple[list[str], list[str]]:
     """A page's text for the ingestor -> (body lines, note lines).
 
     Migne's margin letters (A-E, the section marks beside the column) are
     dropped from line starts and ends, and the scanner's stamp.  The footer,
-    from its first Scripture reference or ``Variæ lectiones`` in the bottom of
-    the page to the end, is Migne's notes: returned apart, for the ingestor to
+    from its first Scripture reference, ``Variæ lectiones`` or line of the
+    editors' Latin apparatus (manuscripts, editions, a numbered note opening
+    in Latin) in the bottom of the page to the end, or from a notes heading
+    (*Variorum notae*) wherever it is, is Migne's notes: returned apart, for the ingestor to
     mark as editorial ``note`` spans (kept, not deleted).  Lines of the Latin
     column that ran into the Greek one (mostly Latin letters) are dropped.
     """
     lines = [_MARGIN_END.sub("", _MARGIN_START.sub("", ln)).strip() for ln in text.splitlines()]
-    lines = [ln for ln in lines if ln and not _SCANNER.search(ln)]
-    start = next((i for i in range(int(len(lines) * FOOTER_FROM), len(lines))
-                  if _FOOTER_START.match(lines[i])), len(lines))
+    lines = _dedupe_table_rows([ln for ln in lines if ln and not _SCANNER.search(ln)])
+    head = next((i for i, ln in enumerate(lines) if _NOTES_HEAD.match(ln)), len(lines))
+    foot = next((i for i in range(int(len(lines) * FOOTER_FROM), len(lines))
+                 if _FOOTER_START.match(lines[i]) or _APPARATUS.search(lines[i])), len(lines))
+    start = min(head, foot)
     body, notes = lines[:start], lines[start:]
     return [ln for ln in body if not _mostly_latin(ln)], notes
 
