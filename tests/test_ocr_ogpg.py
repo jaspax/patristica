@@ -154,3 +154,36 @@ def test_prepare_redoes_a_page_whose_leaf_changed(tmp_path: Path, monkeypatch) -
     assert p.source["url"] == "u/b/9"
     assert not (out / "run" / "final" / "vol-075-c0461.txt").exists()
     assert len((out / "prepare.jsonl").read_text().splitlines()) == 1
+
+
+def test_clean_finds_the_latin_apparatus_a_notes_heading_and_doubled_table_rows() -> None:
+    # #820: the editors' Latin apparatus at the foot of the page is notes.
+    body = ["καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος"] * 8
+    footer = ["Θεοῦ. Alii quinque mss. τὸ Κυρίου καὶ Θεοῦ.",
+              "(49) Antiqui duo libri ἀνάξιον εἶναί σοι. Illud,"]
+    assert ogpg.clean("\n".join(body + footer)) == (body, footer)
+    # A numbered marker in the Greek text is not a note.
+    assert ogpg.clean("\n".join(body + ["(46) ἐκ Θεοῦ δι’ Υἱοῦ, ἀλλ’"]))[1] == []
+    # A Variorum notae heading near the top starts the notes there.
+    page = ["ἐπιφανειῶν.", "VARIOR", "βόλου, τῇ ιδ’ τοῦ Φε- anno 5539."] + body
+    assert ogpg.clean("\n".join(page)) == (["ἐπιφανειῶν."], page[1:])
+    # A table row kept flattened and again with | between its cells, once.
+    rows = ["Π ια κα μαι κυ Π ζ κα μαι κυ", "Π ια κα μαι κυ | Π ζ κα μαι κυ",
+            "Π γ ει απρ κυ Ει απρ κυ", "Π γ ει απρ κυ | Ει", "απρ κυ"]
+    assert ogpg.clean("\n".join(rows))[0] == ["Π ια κα μαι κυ | Π ζ κα μαι κυ",
+                                               "Π γ ει απρ κυ | Ει", "απρ κυ"]
+
+
+def test_a_page_this_run_rejects_drops_our_earlier_record(tmp_path: Path) -> None:
+    # #820: a page re-cleaned into too little Greek no longer keeps its old text.
+    prep, run = _prep(tmp_path)
+    ocr = tmp_path / "ocr"
+    ocr.mkdir()
+    (ocr / "vol-075.jsonl").write_text(
+        json.dumps({"cols": [465, 466], "lines": ["old"], "source": ogpg.SOURCE}) + "\n"
+        + json.dumps({"cols": [463, 464], "lines": ["old"], "source": ogpg.SOURCE}) + "\n"
+        + json.dumps({"cols": [601, 602], "lines": ["kept"], "source": ogpg.SOURCE}) + "\n")
+    ogpg.export(run, prep, ocr)
+    lines = (ocr / "vol-075.jsonl").read_text().splitlines()
+    cols = [json.loads(line)["cols"][0] for line in lines]
+    assert cols == [461, 601]          # 463 (off) and 465 (thin) dropped, 601 not in the run

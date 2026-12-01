@@ -2,10 +2,10 @@
  "work_id": "anf-works/alexander-of-alexandria-epistles",
  "anchor": "ogpg/vol-018/alexander-alexandrinus",
  "method": "7c99b01da01bd8eb",
- "anchor_cuts": "d59132fdefe45259",
+ "anchor_cuts": "3fd86acb166162b3",
  "words": "80156e839a893167",
  "model": "voyage/voyage-4-large",
- "stats": {"beads": 246, "calibration": [0.7783, 0.129], "converged": false, "fallback_paragraphs": 1, "kept": "provisional", "one_one": 0.7579, "one_one_anchored": 0.6887, "one_one_provisional": 0.7484, "rounds": 4, "units": 339},
+ "stats": {"beads": 251, "calibration": [0.7783, 0.1289], "converged": false, "fallback_paragraphs": 1, "kept": "provisional", "one_one": 0.7616, "one_one_anchored": 0.6247, "one_one_provisional": 0.6466, "rounds": 4, "span": [0, 323], "units": 351},
  "paragraphs": {
   "AlexAlex.Ep.I": {"words": "cb8e4c2ce3ceed37", "starts": [0]},
   "AlexAlex.Ep.I.1": {"words": "a1e70dc7ef1e0ef1", "starts": [0]},

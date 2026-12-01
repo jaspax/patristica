@@ -2,10 +2,10 @@
  "work_id": "tertullian-eng/eusebius-chronicon-1",
  "anchor": "ogpg/vol-019/chronicon",
  "method": "7c99b01da01bd8eb",
- "anchor_cuts": "cec6b503d7a072af",
+ "anchor_cuts": "6a1dd38e9715eaf9",
  "words": "840565ad152fd1c0",
  "model": "voyage/voyage-4-large",
- "stats": {"beads": 847, "calibration": [0.9695, 0.0649], "converged": false, "fallback_paragraphs": 90, "one_one": 0.4411, "one_one_anchored": 0.3444, "one_one_provisional": 0.2923, "rounds": 4, "units": 1601},
+ "stats": {"beads": 792, "calibration": [0.9232, 0.0854], "converged": false, "fallback_paragraphs": 51, "kept": "provisional", "one_one": 0.9117, "one_one_anchored": 0.3317, "one_one_provisional": 0.3457, "rounds": 4, "span": [0, 838], "units": 1549},
  "paragraphs": {
   "EusChron.1": {"words": "42bdaae70260c85d", "starts": [0]},
   "EusChron.2": {"words": "5c06e2b38166361c", "starts": [0, 71, 80, 85, 103, 122, 147]},
