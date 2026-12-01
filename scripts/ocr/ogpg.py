@@ -318,6 +318,7 @@ def export(run: Path, prep: Path, ocr_dir: Path = OCR_DIR) -> dict[str, int]:
         prepared[p.page] = p
     by_vol: dict[str, list[dict]] = {}
     counts = {"exported": 0, "off": 0, "unread": 0, "thin": 0, "missing": 0}
+    rejected: dict[str, set[tuple[int, ...]]] = {}
     for pid, p in prepared.items():
         if p.side is None:
             continue
@@ -332,25 +333,31 @@ def export(run: Path, prep: Path, ocr_dir: Path = OCR_DIR) -> dict[str, int]:
             counts["off"] += 1
             log.info("%s: the head reads %s, not %s: rejected", pid,
                      sorted(set().union(*(head_numbers(t) for t in readings))), p.cols)
+            rejected.setdefault(p.volume, set()).add(tuple(p.cols))
             continue
         body, notes = clean(drop_head(final.read_text(encoding="utf-8"), p.cols))
         if _greek("\n".join(body)) < MIN_GREEK:
             counts["thin"] += 1
+            rejected.setdefault(p.volume, set()).add(tuple(p.cols))
             continue
         counts["unread"] += check == "unread"
         counts["exported"] += 1
         by_vol.setdefault(p.volume, []).append(
             {"cols": p.cols, "lines": body, **({"notes": notes} if notes else {}),
              "source": SOURCE, "head": check, **p.source})
-    for vol, recs in by_vol.items():
+    for vol in sorted(set(by_vol) | set(rejected)):
+        recs = by_vol.get(vol, [])
         path = ocr_dir / f"{vol}.jsonl"
         old = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] \
             if path.exists() else []
-        # Another source's page is never replaced; one of ours only by a page
-        # this run accepts for the same columns (a partial run keeps the rest).
+        if not old and not recs:
+            continue
+        # Another source's page is never replaced; one of ours by a page this
+        # run accepts for the same columns, and dropped when this run rejects
+        # them (a partial run keeps the rest, #820).
         taken = {tuple(r["cols"]) for r in old if r["source"] != SOURCE}
         new = [r for r in recs if tuple(r["cols"]) not in taken]
-        replaced = {tuple(r["cols"]) for r in new}
+        replaced = {tuple(r["cols"]) for r in new} | rejected.get(vol, set())
         keep = [r for r in old if r["source"] != SOURCE or tuple(r["cols"]) not in replaced]
         merged = keep + new
         merged.sort(key=lambda r: r["cols"][0])

@@ -172,3 +172,18 @@ def test_clean_finds_the_latin_apparatus_a_notes_heading_and_doubled_table_rows(
             "Π γ ει απρ κυ Ει απρ κυ", "Π γ ει απρ κυ | Ει", "απρ κυ"]
     assert ogpg.clean("\n".join(rows))[0] == ["Π ια κα μαι κυ | Π ζ κα μαι κυ",
                                                "Π γ ει απρ κυ | Ει", "απρ κυ"]
+
+
+def test_a_page_this_run_rejects_drops_our_earlier_record(tmp_path: Path) -> None:
+    # #820: a page re-cleaned into too little Greek no longer keeps its old text.
+    prep, run = _prep(tmp_path)
+    ocr = tmp_path / "ocr"
+    ocr.mkdir()
+    (ocr / "vol-075.jsonl").write_text(
+        json.dumps({"cols": [465, 466], "lines": ["old"], "source": ogpg.SOURCE}) + "\n"
+        + json.dumps({"cols": [463, 464], "lines": ["old"], "source": ogpg.SOURCE}) + "\n"
+        + json.dumps({"cols": [601, 602], "lines": ["kept"], "source": ogpg.SOURCE}) + "\n")
+    ogpg.export(run, prep, ocr)
+    lines = (ocr / "vol-075.jsonl").read_text().splitlines()
+    cols = [json.loads(line)["cols"][0] for line in lines]
+    assert cols == [461, 601]          # 463 (off) and 465 (thin) dropped, 601 not in the run
