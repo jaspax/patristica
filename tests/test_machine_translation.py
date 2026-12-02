@@ -616,3 +616,32 @@ def test_a_search_mt_leaves_its_work_a_candidate_for_an_upgrade(tmp_path: Path):
     assert mtr.candidate_rows(norm, output_dir=raw) == []
     with pytest.raises(mtr.MachineTranslateError, match="--update"):
         mtr.translate_work("dsc/a", norm, raw, raw, tmp_path / "partial", dry_run=True)
+
+
+def test_original_is_standard_falls_back_to_the_fingerprints(tmp_path: Path):
+    """In the nightly worktree data/raw holds git-lfs pointers (#425): whether the
+    original keeps its verses comes from normalize's ``"anchor": null`` record."""
+    raw, norm = tmp_path / "raw", tmp_path / "normalized"
+    (raw / "src").mkdir(parents=True)
+    norm.mkdir()
+    pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n"
+    (raw / "src" / "verses.json").write_text(pointer, encoding="utf-8")
+    (raw / "src" / "prose.json").write_text(pointer, encoding="utf-8")
+    (norm / "_fingerprints.jsonl").write_text(
+        json.dumps({"anchor": None, "path": "src/verses.json"}) + "\n"
+        + json.dumps({"anchor": {"cuts": None}, "path": "src/prose.json"}) + "\n",
+        encoding="utf-8")
+
+    def entry(path: str, genre: str = "apocrypha") -> dict:
+        return {"path": path, "work": {"work_id": path.removesuffix(".json"), "genre": genre}}
+
+    assert mtr.original_is_standard(entry("src/verses.json"), raw, norm)
+    assert not mtr.original_is_standard(entry("src/prose.json"), raw, norm)
+    # No record and no raw file: Scripture only, as before.
+    assert mtr.original_is_standard(entry("src/gone.json", "scripture"), raw, norm)
+    assert not mtr.original_is_standard(entry("src/gone.json"), raw, norm)
+    # A readable raw file still decides.
+    (raw / "src" / "prose.json").write_text(json.dumps(
+        {"work": {"genre": "apocrypha"}, "verses": [{"ref": "A.1", "text": "x"}]}),
+        encoding="utf-8")
+    assert mtr.original_is_standard(entry("src/prose.json"), raw, norm)

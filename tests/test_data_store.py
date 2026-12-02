@@ -132,6 +132,9 @@ def test_needs_lists_paths_under_the_repo():
     assert any(p.startswith("data/normalized/kjv/") for p in tests)
     status = data.needs("status")
     assert set(tests) <= set(status)
+    # The nightly MT worktree: all of data/normalized, as one pattern since some
+    # work paths hold a comma, git lfs --include's separator (#425).
+    assert data.needs("mt") == ["data/normalized/**"]
     with pytest.raises(ValueError):
         data.needs("deploy")
 

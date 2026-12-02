@@ -95,7 +95,7 @@ MTs are made by a nightly agent on the Claude subscription, while the owner is a
 
 **How a night goes:**
 1. A systemd user timer starts `scripts/nightly/run.sh` at 22:15 America/Chicago.
-2. The script runs `scripts.data pull --all` over HTTPS, since a merged data PR leaves the files it changed as git-lfs pointers. A failed pull is logged and the night goes on. It then checks the main checkout (data present, no uncommitted changes, `gh` logged in).
+2. The script checks the tools (`gh` logged in, `claude` and `uv` on PATH). The main checkout may be busy, with a pipeline run in progress or uncommitted changes: the agent uses it only for `logs/` and its budget, and reads and writes the corpus in its own worktree off `origin/master`, where `scripts.data pull --job mt` materializes every normalized work file (copied from the shared `.git/lfs` store; only objects missing there are downloaded). `scripts.machine_translate` runs there too, so a night translates master's text with master's code.
 3. It starts a background Claude Code session (`claude --bg`; the coordinator's model is `NIGHTLY_MODEL` in the service file, Opus by default, since Sonnet missed judgement steps in the pilots, #429) running the project skill `/nightly-translate` (`.claude/skills/nightly-translate/SKILL.md`), with `--permission-mode dontAsk`. Only what `.claude/settings.json` allows runs, and anything else is denied, never left waiting on a prompt.
 
 **What the agent does:**
