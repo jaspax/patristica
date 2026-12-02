@@ -66,7 +66,13 @@ Likewise, if a `logs/mt-pr-*.md` draft from an earlier night has a pushed branch
 - every **open** `machine-translation` PR: `gh pr list --label machine-translation --state open --json number,headRefName`;
 - the **merged** ones since the last night: `gh pr list --label machine-translation --state merged --limit 3 --json number,headRefName,mergedAt`.
 
-Run `uv run python -m scripts.pr_review threads N` for each. An unresolved thread is tonight's to handle unless its last comment is an earlier night's reply (it starts with `*Nightly MT run`; that thread waits for the owner). Do the open PRs first, each on its own branch, then `git -C .claude/worktrees/nightly-mt switch --detach origin/master` and the `scripts.data pull --job mt` line above once more (a switch leaves the normalized files it changed as git-lfs pointers), then the merged ones: their fixes are tonight's first commits, on `B`.
+Run `uv run python -m scripts.pr_review threads N` for each. An unresolved thread is tonight's to handle unless its last comment is an earlier night's reply (it starts with `*Nightly MT run`; that thread waits for the owner). Do the open PRs first, each on its own branch, then `git -C .claude/worktrees/nightly-mt switch --detach origin/master`, then the merged ones. **After every switch** (to an earlier PR's branch, and back), run
+
+```bash
+scripts/nightly/with-https.sh git -C .claude/worktrees/nightly-mt -c lfs.fetchexclude= lfs pull --include=data/normalized/**
+```
+
+A switch leaves the normalized files it changed as git-lfs pointers, which neither you nor the pre-push hook's tests can read; this pull works on any branch, also one older than `scripts.data pull --job mt`.: their fixes are tonight's first commits, on `B`.
 
 ## 3. Choose works
 
@@ -190,6 +196,7 @@ For each unresolved thread (`thread` id, `path`, and the first comment's `id`) w
      ```bash
      scripts/nightly/with-https.sh git fetch https://github.com/jaspax/patristica.git {headRefName}:refs/remotes/origin/{headRefName}
      git -C .claude/worktrees/nightly-mt switch --detach origin/{headRefName}
+     scripts/nightly/with-https.sh git -C .claude/worktrees/nightly-mt -c lfs.fetchexclude= lfs pull --include=data/normalized/**
      ```
      For a **merged** PR, the fix goes into tonight's branch instead (the worktree at `origin/master` or tonight's commits), and tonight's PR says under "After merging" that the pipeline needs `--accept-raw-change` for that work.
    - Edit only that paragraph's `text` in `.claude/worktrees/nightly-mt/data/raw/mt-eng/P`, with Edit: never its `ref` or `source_sha`, never the `machine_translation` block. It is JSON, so keep quotes escaped (`\"`). A unit with an `editorial` key (a translated title or heading) records its text's length in its span, so don't hand-fix it: treat it as case 2.
@@ -208,5 +215,5 @@ For each unresolved thread (`thread` id, `path`, and the first comment's `id`) w
 3. **Not legitimate** (the source does say what the translation says, or the comment misreads the Latin or Greek): reply with why, quoting the source words, and leave the thread unresolved for the owner.
 4. **About the PR text** (a wrong count or link in the description): you can't edit the description; reply with the correction, and resolve.
 
-After an earlier open PR's fixes are pushed, switch back (`git -C .claude/worktrees/nightly-mt switch --detach origin/master`) and run the pull of section 2 again before anything else; never switch away once the worktree holds tonight's commits (merged-PR fixes, works). Don't wait for Copilot to re-review your fixes. A comment from a person is handled the same way, except that you never decline it: reply and leave it for the owner.
+After an earlier open PR's fixes are pushed, switch back (`git -C .claude/worktrees/nightly-mt switch --detach origin/master`, then the `lfs pull` of section 2) before anything else; never switch away once the worktree holds tonight's commits (merged-PR fixes, works). Don't wait for Copilot to re-review your fixes. A comment from a person is handled the same way, except that you never decline it: reply and leave it for the owner.
 
