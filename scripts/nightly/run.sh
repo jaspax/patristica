@@ -2,11 +2,14 @@
 # Start the nightly machine-translation agent (#425).
 #
 # Run by the systemd user timer patristica-nightly-mt.timer (22:15
-# America/Chicago), or by hand. It checks that the main checkout can do the
-# night's work, logs a start line, and starts a background Claude Code
-# session running the project skill /nightly-translate, which does the rest
-# and reports on the tracking issue. Install: docs/machine-translation.md ->
-# "Nightly runs".
+# America/Chicago), or by hand. It checks the tools the night needs, logs a
+# start line, and starts a background Claude Code session running the project
+# skill /nightly-translate, which does the rest and reports on the tracking
+# issue. Install: docs/machine-translation.md -> "Nightly runs".
+#
+# The main checkout may be busy (a pipeline run, a branch with uncommitted
+# changes): the agent reads and writes the corpus only in its own worktree off
+# origin/master, and uses the main checkout for logs/ and the session itself.
 #
 #   scripts/nightly/run.sh            # start tonight's session
 #   scripts/nightly/run.sh --check    # only the checks
@@ -23,25 +26,16 @@ fail() {
     exit 1
 }
 
-[[ -d .git && -f scripts/machine_translate.py && -d data/normalized ]] ||
-    fail "$main is not the main checkout with scripts.machine_translate and data/normalized"
+[[ -d .git && -f scripts/machine_translate.py ]] ||
+    fail "$main is not the main checkout with scripts.machine_translate"
 [[ -f .claude/skills/nightly-translate/SKILL.md ]] || fail "the /nightly-translate skill is missing"
 gh auth status >/dev/null 2>&1 || fail "gh is not logged in"
 command -v claude >/dev/null || fail "claude is not on PATH"
 command -v uv >/dev/null || fail "uv is not on PATH"
-# The main checkout is meant to be fully materialized, but files a merged data
-# PR changed come back as git-lfs pointers after a pull (.lfsconfig fetches no
-# data/ objects by default), and the agent would then read pointers (#444).
-# Fetching them is harmless and changes no tracked file; a failure is logged
-# and the night goes on rather than not starting at all.
-if ! scripts/nightly/with-https.sh uv run python -m scripts.data pull --all >>"$log" 2>&1; then
-    echo "$(stamp) warning: scripts.data pull --all failed (see above); continuing" >>"$log"
-    echo "nightly-mt: warning: scripts.data pull --all failed; continuing" >&2
-fi
-# The agent works in its own worktree but reads data/normalized here: local
-# changes to tracked files would mean it reads something master doesn't have.
-[[ -z "$(git status --porcelain --untracked-files=no)" ]] ||
-    fail "the main checkout has uncommitted changes"
+# No check that the main checkout is clean, and no LFS pull into it: the agent
+# materializes master's normalized files in its worktree (scripts.data pull
+# --job mt, mostly a local copy from the shared .git/lfs store), so local
+# changes here, or a pipeline run in progress, don't reach the night's work.
 
 if [[ "${1:-}" == "--check" ]]; then
     echo "nightly-mt: checks passed"

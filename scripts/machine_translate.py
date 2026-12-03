@@ -297,19 +297,43 @@ def find_entry(input_dir: Path, work_id: str) -> dict:
     raise MachineTranslateError(f"{work_id}: not in {input_dir}/_works.jsonl")
 
 
-def original_is_standard(entry: dict, raw_dir: Path) -> bool:
+def original_is_standard(entry: dict, raw_dir: Path, input_dir: Path | None = None) -> bool:
     """Whether the original keeps its own verses (``scripts.normalize.is_standard``),
-    from its raw file; without one, Scripture only."""
+    from its raw file. Without a readable one (a worktree has git-lfs pointers in
+    ``data/raw``: the nightly run, #425), from *input_dir*'s ``_fingerprints.jsonl``,
+    where normalize records ``"anchor": null`` for exactly those works; without
+    that either, Scripture only."""
     from scripts.normalize import is_standard
 
     path = raw_dir / entry["path"]
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        log.warning("%s: no readable raw file at %s; taking it as prose", entry["work"]["work_id"],
-                    path)
-        return entry["work"]["genre"] == "scripture"
-    return is_standard(record)
+        pass
+    else:
+        return is_standard(record)
+    recorded = _recorded_standard(input_dir, entry["path"]) if input_dir is not None else None
+    if recorded is not None:
+        return recorded
+    log.warning("%s: no readable raw file at %s; taking it as prose", entry["work"]["work_id"],
+                path)
+    return entry["work"]["genre"] == "scripture"
+
+
+def _recorded_standard(input_dir: Path, path: str) -> bool | None:
+    """Whether normalize recorded *path* as standard (``"anchor": null`` in
+    ``_fingerprints.jsonl``); None when it has no record of it."""
+    fps = input_dir / "_fingerprints.jsonl"
+    try:
+        lines = fps.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if line.strip():
+            rec = json.loads(line)
+            if rec.get("path") == path and "anchor" in rec:
+                return rec["anchor"] is None
+    return None
 
 
 def mt_path(output_dir: Path, entry: dict) -> Path:
@@ -400,7 +424,7 @@ def translate_work(work_id: str, input_dir: Path, raw_dir: Path, output_dir: Pat
     units = units_of(chunks)
     if not units:
         raise MachineTranslateError(f"{work_id}: nothing to translate")
-    standard = original_is_standard(entry, raw_dir)
+    standard = original_is_standard(entry, raw_dir, input_dir)
     requests = make_requests(units)
 
     done: dict[str, dict] = {}  # request key → {"items": {ref: english}, "model": …}
@@ -537,7 +561,7 @@ def from_search_translations(work_id: str, input_dir: Path, raw_dir: Path, outpu
     provs = [store.provenance[k] for k in sorted(used)]
     served = " + ".join(sorted({prov.model for prov in provs}))
     date = max(prov.date for prov in provs)
-    standard = original_is_standard(entry, raw_dir)
+    standard = original_is_standard(entry, raw_dir, input_dir)
     _write_json(out, raw_record(entry, units, english, standard, served, date, 0,
                                 SEARCH_PROMPT_VERSION))
     log.info("%s → %s (%d units from search translations by %s)", work_id, out, len(units),

@@ -21,6 +21,7 @@ Usage::
     uv run python -m scripts.data pull --all          # the pipeline machine: everything
     uv run python -m scripts.data unpack              # … then the clones
     uv run python -m scripts.data pull --job tests    # CI: the files the unit tests read
+    uv run python -m scripts.data pull --job mt       # the nightly MT worktree: every work file
     uv run python -m scripts.data needs --job status  # list them
     uv run python -m scripts.data scope               # full or scoped ($PATRISTICA_SCOPE_BASE)
     uv run python -m scripts.data pack                # after an ingest re-cloned or pulled
@@ -265,17 +266,26 @@ def _anchor_pairs(norm: Path) -> list[tuple[str, str | None]]:
             if by_id[work_id] not in standard]
 
 
+#: The jobs :func:`needs` knows.
+JOBS = ("tests", "status", "mt")
+
+
 def needs(job: str, norm: Path = NORMALIZED, align_dir: Path | None = None,
           scope: Scope | None = None) -> list[str]:
     """Repo-relative LFS paths *job* reads: ``tests`` the unit tests, ``status``
-    also ``scripts.status``. A new test that reads normalized work files adds
-    its set here. With a *scope* (:func:`check_scope`), the corpus checks read
+    also ``scripts.status``, ``mt`` all of ``data/normalized`` as one pattern (the nightly
+    machine-translation run's worktree, which reads candidates and originals there
+    instead of in the main checkout). A new test that reads normalized work files
+    adds its set here. With a *scope* (:func:`check_scope`), the corpus checks read
     only the works it touches."""
     from patristica import alignment_store as store
 
     align_dir = align_dir or REPO / store.DEFAULT_DIR
-    if job not in ("tests", "status"):
+    if job not in JOBS:
         raise ValueError(f"unknown job {job!r}")
+    prefix = norm.relative_to(REPO).as_posix()
+    if job == "mt":  # one pattern, not 5k paths: some work paths hold a comma
+        return [f"{prefix}/**"]
     paths = book_group_paths(norm) | scripture_book_paths(norm) | language_sample_paths(norm)
     if scope is None:
         paths |= aligned_paths(norm, align_dir) | anchored_paths(norm)
@@ -283,7 +293,6 @@ def needs(job: str, norm: Path = NORMALIZED, align_dir: Path | None = None,
         paths |= scoped_aligned_paths(norm, align_dir, scope) | scoped_anchored_paths(norm, scope)
     if job == "status":
         paths |= translated_paths(norm)
-    prefix = norm.relative_to(REPO).as_posix()
     return sorted(f"{prefix}/{p}" for p in paths)
 
 
@@ -509,12 +518,12 @@ def main() -> None:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     n = sub.add_parser("needs", help="list the LFS files a job reads")
-    n.add_argument("--job", required=True, choices=("tests", "status"))
+    n.add_argument("--job", required=True, choices=JOBS)
     sub.add_parser("scope", help=f"whether the corpus checks are scoped (${SCOPE_ENV}): "
                                  "prints 'full' or 'scoped'")
     pl = sub.add_parser("pull", help="git lfs pull a job's files, or everything")
     which = pl.add_mutually_exclusive_group(required=True)
-    which.add_argument("--job", choices=("tests", "status"))
+    which.add_argument("--job", choices=JOBS)
     which.add_argument("--all", action="store_true")
     pk = sub.add_parser("pack", help="archive the clones under data/raw/_repos that changed")
     pk.add_argument("--force", action="store_true", help="re-archive every clone")

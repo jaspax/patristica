@@ -25,7 +25,7 @@ Your job tonight:
 - push to `master`, force-push, or amend;
 - edit files other than `logs/**`, and, in the night's worktree only, the worktree's `patristica/data/mt_exceptions.csv` and `patristica/data/mt_blocked.csv`. The translator writes the raw MT file itself; the one exception is a review fix to its `text` (section 6).
 
-Paths: you run in the **main checkout** (the working directory, which has all the data). The night's worktree is always `.claude/worktrees/nightly-mt`, checked out **detached** at `origin/master`: never create a local branch in it. `{date}` is tonight's local date (`date +%F`) and `{HHMM}` the UTC time the run started (as in the report's file name). Tonight's branch exists only on GitHub: `B` = `mt/{date}-{HHMM}`, and every push goes to `HEAD:refs/heads/B`.
+Paths: you run in the **main checkout** (the working directory), but it may be busy: a pipeline run in progress, a branch with uncommitted changes. So use it only for `logs/`, `scripts.nightly_budget` and `scripts.pr_review`, and **read the corpus only in the night's worktree**: `.claude/worktrees/nightly-mt/data/normalized`, `.claude/worktrees/nightly-mt/data/translations`, `.claude/worktrees/nightly-mt/patristica/data`. Never read `data/` or `patristica/data/` of the main checkout. `scripts.machine_translate` runs in the worktree too (`uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate …`), so its relative paths are the worktree's: `data/normalized` and `data/raw` there, and `../../../logs/` for the main checkout's `logs/`. The night's worktree is always `.claude/worktrees/nightly-mt`, checked out **detached** at `origin/master`: never create a local branch in it. `{date}` is tonight's local date (`date +%F`) and `{HHMM}` the UTC time the run started (as in the report's file name). Tonight's branch exists only on GitHub: `B` = `mt/{date}-{HHMM}`, and every push goes to `HEAD:refs/heads/B`.
 
 ## 1. Start and budget
 
@@ -53,10 +53,10 @@ git worktree list            # if .claude/worktrees/nightly-mt is left from a fa
 git worktree prune
 git worktree add .claude/worktrees/nightly-mt origin/master
 uv --directory .claude/worktrees/nightly-mt sync --locked --extra dev --extra eval --extra api --extra deploy --extra index
-scripts/nightly/with-https.sh uv --directory .claude/worktrees/nightly-mt run python -m scripts.data pull --job tests
+scripts/nightly/with-https.sh uv --directory .claude/worktrees/nightly-mt run python -m scripts.data pull --job mt
 ```
 
-The pre-push hook runs the unit tests in that worktree, which is why it needs the extras and the LFS files the tests read.
+The pull materializes every normalized work file of master in the worktree (a few GB, copied from the shared `.git/lfs` store; only objects missing there are downloaded). Everything you read about the corpus tonight comes from there, and the pre-push hook's unit tests read them too, which is also why the worktree needs the extras. Prepare the worktree before choosing works.
 
 **A worktree left from a failed night** may hold commits that never reached GitHub. Look before removing it: `git -C .claude/worktrees/nightly-mt log --oneline origin/master..HEAD`. If it lists commits, find that night's branch name in its report or `logs/mt-pr-*.md` and push them there (`HEAD:refs/heads/mt/{that date}-{that HHMM}`, as in step 4.9), then open that night's PR from its `logs/mt-pr-…md` draft (step 5.3) if `gh pr list --head mt/{…} --state all` shows none. Only then `git worktree remove .claude/worktrees/nightly-mt --force`.
 
@@ -66,17 +66,23 @@ Likewise, if a `logs/mt-pr-*.md` draft from an earlier night has a pushed branch
 - every **open** `machine-translation` PR: `gh pr list --label machine-translation --state open --json number,headRefName`;
 - the **merged** ones since the last night: `gh pr list --label machine-translation --state merged --limit 3 --json number,headRefName,mergedAt`.
 
-Run `uv run python -m scripts.pr_review threads N` for each. An unresolved thread is tonight's to handle unless its last comment is an earlier night's reply (it starts with `*Nightly MT run`; that thread waits for the owner). Do the open PRs first, each on its own branch, then `git -C .claude/worktrees/nightly-mt switch --detach origin/master`, then the merged ones: their fixes are tonight's first commits, on `B`.
+Run `uv run python -m scripts.pr_review threads N` for each. An unresolved thread is tonight's to handle unless its last comment is an earlier night's reply (it starts with `*Nightly MT run`; that thread waits for the owner). Do the open PRs first, each on its own branch, then `git -C .claude/worktrees/nightly-mt switch --detach origin/master`, then the merged ones. **After every switch** (to an earlier PR's branch, and back), run
+
+```bash
+scripts/nightly/with-https.sh git -C .claude/worktrees/nightly-mt -c lfs.fetchexclude= lfs pull --include=data/normalized/**
+```
+
+A switch leaves the normalized files it changed as git-lfs pointers, which neither you nor the pre-push hook's tests can read; this pull works on any branch, also one older than `scripts.data pull --job mt`.: their fixes are tonight's first commits, on `B`.
 
 ## 3. Choose works
 
 Keep the night's curation notes in `logs/mt-curation-{date}.md` as you go: exception rows to add, blocked rows to add or remove, and the issues filed. They become the curation commit in step 5.2, in tonight's PR. The candidate list reads master's tables, so anything you add tonight takes effect after the owner merges it. Until then, skip a work you have just blocked.
 
-0. **Blocked works whose issue is closed.** Read `patristica/data/mt_blocked.csv` (`work_id,issue,reason`). For each row, check `gh issue view {issue} --json state --jq .state`. When it is `CLOSED`, note the row for removal, so the work is a candidate again on a later night.
+0. **Blocked works whose issue is closed.** Read `.claude/worktrees/nightly-mt/patristica/data/mt_blocked.csv` (`work_id,issue,reason`). For each row, check `gh issue view {issue} --json state --jq .state`. When it is `CLOSED`, note the row for removal, so the work is a candidate again on a later night.
 1. **Resume first.** If `logs/mt-partial/` holds an unfinished work (`ls logs/mt-partial/`), finish it before starting anything new.
 2. **Candidates:** narrow the list with the options of `scripts.machine_translate candidates` first (#432): `--work ID…` (details of given works), `--lang`, `--genre`, `--exclude-source`, `--min-chars`/`--max-chars`, `--sort chars` (smallest first), `--limit N`, and `--json` (one object per line with path, requests and `versions`). Plain output columns: work id, language, characters, author, title. Examples:
-   - `uv run python -m scripts.machine_translate candidates --lang grc --max-chars 60000 --limit 200 > logs/mt-candidates.tsv`, then Read that file.
-   - `uv run python -m scripts.machine_translate candidates --json --work W1 W2` for the works you shortlist.
+   - `uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate candidates --lang grc --max-chars 60000 --limit 200 > logs/mt-candidates.tsv`, then Read that file (the redirect is relative to the main checkout).
+   - `uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate candidates --json --work W1 W2` for the works you shortlist.
    - The full list is about 2,000 works, so **don't read it whole**. `grep`, `awk`, `head` and `wc` on files under `logs/` are fine for searching it by author or title. The Grep and Glob tools may be unavailable in this session; use `grep` and `ls` through Bash.
    - Leave out works in an open PR. A night's PR holds many works, so list their files: `gh pr list --label machine-translation --state open --limit 50 --json number,files --jq '.[] | .number as $n | .files[].path | "\($n) \(.)"'`. A path `data/raw/mt-eng/P` means the work at normalized path `P` is taken. (Merged ones `candidates` already skips.)
 3. **Keep a shortlist** across nights in `logs/mt-shortlist.md`: about 30 next candidates with a line each on why. Update it each night instead of starting over.
@@ -88,9 +94,9 @@ Keep the night's curation notes in `logs/mt-curation-{date}.md` as you go: excep
    - **If a public-domain English translation exists** that the library could ingest (ANF/NPNF, CCEL, Loeb out of copyright and the like), don't translate it. Comment on #341 instead (`gh issue comment 341 --body "…"`) with the work id and where that English is.
    - **Prefer clean editions.** If a work's source text is badly garbled OCR (look at a few paragraphs of its normalized file with Read), skip it and note it in the report.
    - **Prefer works that fit tonight** (`plan --chars N`), unless it is a resumed one. A very long work can span nights: the partial store keeps finished requests. Start one only when it is clearly worth it.
-5. **Derived versions: exceptions.** We translate the original, not later versions of it, unless a version diverges from it in ways that matter to readers and researchers. A candidate's `versions` (in `candidates --json`) lists the other non-English members of its group: language, source, `translation_of`, characters, and whether each is derived or another edition. `uv run python -m scripts.machine_translate review-versions --json > logs/mt-review-versions.jsonl` lists the derived versions with no exception row, in groups with no published English. Those are the ones to weigh, a few per night.
-   - When a work you consider has other ancient versions, or you take a derived version from that list, **sample both**: a few sections at the start, middle and end (Read of `data/normalized/{path}`), not the whole work.
-   - For Syriac, Coptic, Armenian, Ge'ez and Church Slavonic, the stored search translations in `data/translations/{path}` help you read the version.
+5. **Derived versions: exceptions.** We translate the original, not later versions of it, unless a version diverges from it in ways that matter to readers and researchers. A candidate's `versions` (in `candidates --json`) lists the other non-English members of its group: language, source, `translation_of`, characters, and whether each is derived or another edition. `uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate review-versions --json > logs/mt-review-versions.jsonl` lists the derived versions with no exception row, in groups with no published English. Those are the ones to weigh, a few per night.
+   - When a work you consider has other ancient versions, or you take a derived version from that list, **sample both**: a few sections at the start, middle and end (Read of `.claude/worktrees/nightly-mt/data/normalized/{path}`), not the whole work.
+   - For Syriac, Coptic, Armenian, Ge'ez and Church Slavonic, the stored search translations in `.claude/worktrees/nightly-mt/data/translations/{path}` help you read the version.
    - Reading costs usage too: budget it like a work, and keep it to what decides the question.
    - If the version diverges in ways that matter (added or missing sections, a different recension, theologically significant rewording), note a row for `patristica/data/mt_exceptions.csv`: `work_id,reason`. The reason must be concrete: what differs, and where (refs).
    - If the version is a close translation, say so in the report and move on.
@@ -105,23 +111,23 @@ Keep the night's curation notes in `logs/mt-curation-{date}.md` as you go: excep
 
 ## 4. Each work
 
-Let `W` be the work id, `N` its characters and `P` its normalized path (from the candidates JSON or `data/normalized/_works.jsonl`).
+Let `W` be the work id, `N` its characters and `P` its normalized path (from the candidates JSON or `.claude/worktrees/nightly-mt/data/normalized/_works.jsonl`).
 
 0. **Before translating, two required checks.** Write both results down; they go into the PR.
    - **English elsewhere.** Say whether a public-domain English translation exists (ANF/NPNF, CCEL, the older Loeb volumes, nineteenth-century translations and the like) and where, or that you know of none. If one exists, comment on #341 instead and skip the work (section 3.4). Also note any widely available modern English, since that lowers a work's priority.
-   - **The source.** Read a few paragraphs of `data/normalized/P` (Read, with a limit). Garbled OCR, apparatus or notes running into the text, running heads, or missing text is a data-quality issue: file it now (section 3.6) and decide whether it blocks the work.
+   - **The source.** Read a few paragraphs of `.claude/worktrees/nightly-mt/data/normalized/P` (Read, with a limit). Garbled OCR, apparatus or notes running into the text, running heads, or missing text is a data-quality issue: file it now (section 3.6) and decide whether it blocks the work.
 1. `uv run python -m scripts.nightly_budget plan --chars N`, and go on only if it fits (or for the pilot).
 2. `uv run python -m scripts.nightly_budget sample --tag before --work W --chars N`
 3. (No branch to make: the worktree stays detached, and each work is one more commit on it.)
 4. Translate, **in the background** (Bash `run_in_background`), and wait for its exit notification instead of polling:
    ```bash
-   uv run python -m scripts.machine_translate --output-dir .claude/worktrees/nightly-mt/data/raw translate W --partial-dir logs/mt-partial --workers 3
+   uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate translate W --partial-dir ../../../logs/mt-partial --workers 3
    ```
    - For a work projected to take more than about an hour, also start a Monitor on its output for `using extra usage|ERROR|Traceback`.
    - Stop the task if extra usage starts, or if the deadline comes before it can finish. Finished requests stay in `logs/mt-partial/` for the next night.
 5. `uv run python -m scripts.nightly_budget sample --tag after --work W`
 6. If the run failed, note why and go to the next work. Don't retry a failed work more than once a night.
-7. **Spot-check.** Read three paragraphs of `.claude/worktrees/nightly-mt/data/raw/mt-eng/P` (beginning, middle, end) against the same refs in `data/normalized/P`. Look for:
+7. **Spot-check.** Read three paragraphs of `.claude/worktrees/nightly-mt/data/raw/mt-eng/P` (beginning, middle, end) against the same refs in `.claude/worktrees/nightly-mt/data/normalized/P`. Look for:
    - omissions or summaries instead of translation;
    - refusals or commentary;
    - wrong language;
@@ -181,7 +187,7 @@ End with the report as your final message.
 
 ## 6. Acting on review comments
 
-Copilot reads every PR and comments on what it thinks is wrong: on an MT PR mostly a mistranslated sentence (it quotes the source), sometimes the PR text or a curation row. It is often right but not always, so **check each claim against the source before acting**: read the paragraph in `data/normalized/P` and the same ref in the MT file (Read with offset/limit, or Grep for the ref), never the whole work.
+Copilot reads every PR and comments on what it thinks is wrong: on an MT PR mostly a mistranslated sentence (it quotes the source), sometimes the PR text or a curation row. It is often right but not always, so **check each claim against the source before acting**: read the paragraph in `.claude/worktrees/nightly-mt/data/normalized/P` and the same ref in the MT file (Read with offset/limit, or Grep for the ref), never the whole work.
 
 For each unresolved thread (`thread` id, `path`, and the first comment's `id`) whose last comment isn't already a night's reply. Replies are posted from the owner's account, so **start every reply with `*Nightly MT run, {date}:*`**: that is how a later night knows the thread is answered.
 
@@ -190,6 +196,7 @@ For each unresolved thread (`thread` id, `path`, and the first comment's `id`) w
      ```bash
      scripts/nightly/with-https.sh git fetch https://github.com/jaspax/patristica.git {headRefName}:refs/remotes/origin/{headRefName}
      git -C .claude/worktrees/nightly-mt switch --detach origin/{headRefName}
+     scripts/nightly/with-https.sh git -C .claude/worktrees/nightly-mt -c lfs.fetchexclude= lfs pull --include=data/normalized/**
      ```
      For a **merged** PR, the fix goes into tonight's branch instead (the worktree at `origin/master` or tonight's commits), and tonight's PR says under "After merging" that the pipeline needs `--accept-raw-change` for that work.
    - Edit only that paragraph's `text` in `.claude/worktrees/nightly-mt/data/raw/mt-eng/P`, with Edit: never its `ref` or `source_sha`, never the `machine_translation` block. It is JSON, so keep quotes escaped (`\"`). A unit with an `editorial` key (a translated title or heading) records its text's length in its span, so don't hand-fix it: treat it as case 2.
@@ -208,5 +215,5 @@ For each unresolved thread (`thread` id, `path`, and the first comment's `id`) w
 3. **Not legitimate** (the source does say what the translation says, or the comment misreads the Latin or Greek): reply with why, quoting the source words, and leave the thread unresolved for the owner.
 4. **About the PR text** (a wrong count or link in the description): you can't edit the description; reply with the correction, and resolve.
 
-After an earlier open PR's fixes are pushed, switch back (`git -C .claude/worktrees/nightly-mt switch --detach origin/master`) before anything else; never switch away once the worktree holds tonight's commits (merged-PR fixes, works). Don't wait for Copilot to re-review your fixes. A comment from a person is handled the same way, except that you never decline it: reply and leave it for the owner.
+After an earlier open PR's fixes are pushed, switch back (`git -C .claude/worktrees/nightly-mt switch --detach origin/master`, then the `lfs pull` of section 2) before anything else; never switch away once the worktree holds tonight's commits (merged-PR fixes, works). Don't wait for Copilot to re-review your fixes. A comment from a person is handled the same way, except that you never decline it: reply and leave it for the owner.
 
