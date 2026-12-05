@@ -237,3 +237,47 @@ def find_repeats(paragraphs: list[dict], page_stems: list[str]) -> Repeats:
             moved[numbered[p]] = numbered[p - dist]
 
     return Repeats({stems[p]: other for p, (other, _) in sorted(repeated.items())}, moved)
+
+
+# Runs of repeated leaves that ``find_repeats`` misses, per scan: ``(first,
+# last, other)`` says that pages ``first``…``last`` are copies of the pages
+# from ``other`` on, which keep their place.  Only for scans whose OCR is too
+# noisy for the paragraph match.  The primary scan of PG 16 part 3 repeats
+# leaves of the Hexapla tables of Ezekiel (cols. 2427–2445 twice more,
+# 2475–2493 once more, 2559–2577 once more); without these runs its first
+# 150 pages were mapped up to 88 columns low (#722).  Found by matching each
+# page's text to the Internet Archive copy pt3patrologiaecur16mign, whose
+# running heads print the columns (``scripts.ogpg_images``).  The copy
+# 131–140 is the one dropped there, since the other has the leaf 136 lacks.
+KNOWN_RUNS: dict[str, tuple[tuple[int, int, int], ...]] = {
+    "njp.32101010944575_ocr": ((45, 54, 35), (55, 64, 35), (89, 98, 79), (131, 140, 141)),
+}
+
+
+def with_known_runs(repeats: Repeats, scan: str | None, paragraphs: list[dict]) -> Repeats:
+    """``repeats`` with the scan's ``KNOWN_RUNS`` added.
+
+    Every page of a run is dropped, its stem kept in ``pages`` even when the
+    scan has no file for it, so the pages after the run are numbered as if
+    it were not there.  A page with text whose counterpart has none takes
+    the counterpart's place instead (``Repeats.moved``), the first such copy
+    only.  Stems are the scan's three-digit page numbers.
+    """
+    runs = KNOWN_RUNS.get(scan or "", ())
+    if not runs:
+        return repeats
+    with_text = {p["stem"] for p in paragraphs}
+    pages = dict(repeats.pages)
+    moved = dict(repeats.moved)
+    for first, last, other in runs:
+        for page in range(first, last + 1):
+            stem, target = f"{page:03d}", f"{other + page - first:03d}"
+            pages.pop(stem, None)
+            moved.pop(stem, None)
+            if (stem in with_text and target not in with_text
+                    and target not in moved.values()):
+                moved[stem] = target
+            else:
+                pages[stem] = target
+    return Repeats(dict(sorted(pages.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0)),
+                   moved)

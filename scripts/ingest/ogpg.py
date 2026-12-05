@@ -756,7 +756,7 @@ class _Layout:
 
 
 def _layout(name: str, paras: list[dict], heads: list[tuple[str, list[int]]]) -> _Layout:
-    repeats = _page_repeats(paras, heads)
+    repeats = _page_repeats(paras, heads, name)
     cmap = cols.map_columns(heads, skip=set(repeats.pages) | set(repeats.moved))
     pages: dict[str, tuple[int, int]] = {}
     grams: dict[str, set[str]] = {}
@@ -976,6 +976,17 @@ def ocr_credits(ocr_dir: Path = OCR_DIR) -> dict[str, str]:
 
 def _first_page(col: int) -> int:
     return col if col % 2 else col - 1
+
+
+def _new_on_page(page: dict, have: dict[int, set[str]]) -> bool:
+    """Whether a page of new OCR adds text: no paragraph has its columns
+    (``have``: first column → word trigrams of the paragraphs there), or
+    those hold less than ``_FILL_DUP_SHARE`` of its text."""
+    first = _first_page(page["cols"][0])
+    if first not in have:
+        return True
+    grams = _word_trigrams(page["text"])
+    return bool(grams) and _share(grams, have[first]) < _FILL_DUP_SHARE
 
 
 def _credited(work: Work, paras: list[dict], credits: dict[str, str] | None) -> Work:
@@ -1297,15 +1308,19 @@ def keep_placed_copies(repeats: rep.Repeats, heads: list[tuple[str, list[int]]]
                        repeats.moved)
 
 
-def _page_repeats(paras: list[dict], heads: list[tuple[str, list[int]]]) -> rep.Repeats:
-    """Repeated pages of a scan: by text, with misplaced first copies swapped."""
-    return keep_placed_copies(rep.find_repeats(paras, [stem for stem, _ in heads]), heads)
+def _page_repeats(paras: list[dict], heads: list[tuple[str, list[int]]],
+                  scan: str | None = None) -> rep.Repeats:
+    """Repeated pages of a scan: by text, with misplaced first copies swapped,
+    and the runs known for the scan (``_ogpg_repeats.KNOWN_RUNS``, #722)."""
+    found = keep_placed_copies(rep.find_repeats(paras, [stem for stem, _ in heads]), heads)
+    return rep.with_known_runs(found, scan, paras)
 
 
 def volume_repeats(extract: dict) -> rep.Repeats:
-    """Pages the volume's primary scan repeats (``_ogpg_repeats``, #96, #578)."""
+    """Pages the volume's primary scan repeats (``_ogpg_repeats``, #96, #578, #722)."""
     return _page_repeats(extract["paragraphs"],
-                         [(stem, nums) for stem, nums in extract["page_heads"]])
+                         [(stem, nums) for stem, nums in extract["page_heads"]],
+                         extract["pipeline"].get("primary_scan"))
 
 
 def _in_place(paragraphs: list[dict], moved: dict[str, str]) -> list[dict]:
@@ -1350,8 +1365,11 @@ def split_volume(
     (``_ogpg_notes``).  Pages the scan
     repeats (``repeats``, found here when not given) are left out.  Pages of
     new OCR (``ocr``, from ``ocr_pages``) are added where no paragraph has
-    the page's columns, never in place of OGL text, so no ref moves; the
-    works they go to credit their source (``credits``) in their edition.
+    the page's columns, or where the paragraphs that have them hold less than
+    ``_FILL_DUP_SHARE`` of the page's text (another part of the page, such as
+    the notes under a Hexapla table, #722), after them and never in place of
+    OGL text, so no ref moves; the works they go to credit their source
+    (``credits``) in their edition.
     """
     vol_nums, vol_slug = _parse_repo(repo_name)
     part = _parse_repo_part(repo_name)
@@ -1366,8 +1384,12 @@ def split_volume(
     paras = _merge_fills(paras, [{**f, "cols": tuple(f["cols"])}
                                  for f in extract.get("fills", [])])
     if ocr:
-        have = {_first_page(p["cols"][0]) for p in paras if p.get("cols")}
-        paras = _merge_fills(paras, [p for p in ocr if _first_page(p["cols"][0]) not in have])
+        have: dict[int, set[str]] = {}
+        for p in paras:
+            if p.get("cols"):
+                have.setdefault(_first_page(p["cols"][0]), set()).update(
+                    _word_trigrams(p["text"]))
+        paras = _merge_fills(paras, [p for p in ocr if _new_on_page(p, have)])
     if rows:
         paras = pgi.split_inline_headings(paras, rows)
     refs = pgi.assign_refs(paras, vol_slug)
