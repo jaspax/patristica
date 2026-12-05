@@ -110,6 +110,14 @@ class TestKnownRuns:
         out = rep.with_known_runs(rep.Repeats({}), "njp.x_ocr", _paras([(30, "x"), (40, "y")]))
         assert out.moved == {"030": "020"} and out.pages == {"040": "020"}
 
+    def test_a_detected_reverse_repeat_keeps_the_counterpart(self, monkeypatch):
+        # Detection took 50 for a copy of 40, the run says 40 repeats 50:
+        # 50 keeps its place, so one copy stays.
+        monkeypatch.setattr(rep, "KNOWN_RUNS", {"njp.x_ocr": ((40, 40, 50),)})
+        found = rep.Repeats({"050": "040"}, {"051": "041"})
+        out = rep.with_known_runs(found, "njp.x_ocr", _paras([(40, "e"), (50, "e'")]))
+        assert out.pages == {"040": "050"} and out.moved == {"051": "041"}
+
     def test_other_scans_are_unchanged(self, monkeypatch):
         monkeypatch.setattr(rep, "KNOWN_RUNS", self.RUNS)
         found = rep.Repeats({"045": "044"})

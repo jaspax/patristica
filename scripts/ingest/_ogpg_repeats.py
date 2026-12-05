@@ -257,7 +257,8 @@ KNOWN_RUNS: dict[str, tuple[tuple[int, int, int], ...]] = {
 def with_known_runs(repeats: Repeats, scan: str | None, paragraphs: list[dict]) -> Repeats:
     """``repeats`` with the scan's ``KNOWN_RUNS`` added.
 
-    Every page of a run is dropped, its stem kept in ``pages`` even when the
+    Every page of a run is dropped (a detected repeat of either copy is
+    replaced: the counterpart keeps its place), its stem kept in ``pages`` even when the
     scan has no file for it, so the pages after the run are numbered as if
     it were not there.  A page with text whose counterpart has none takes
     the counterpart's place instead (``Repeats.moved``), the first such copy
@@ -272,8 +273,9 @@ def with_known_runs(repeats: Repeats, scan: str | None, paragraphs: list[dict]) 
     for first, last, other in runs:
         for page in range(first, last + 1):
             stem, target = f"{page:03d}", f"{other + page - first:03d}"
-            pages.pop(stem, None)
-            moved.pop(stem, None)
+            for s in (stem, target):     # the copy kept is no repeat either
+                pages.pop(s, None)
+                moved.pop(s, None)
             if (stem in with_text and target not in with_text
                     and target not in moved.values()):
                 moved[stem] = target
