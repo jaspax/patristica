@@ -493,6 +493,20 @@ class TestOcrPages:
         assert "already there" not in str(after)          # never in place of OGL text
         assert work.edition.endswith("; pages from Calfa (CC BY 4.0)")
 
+    def test_another_part_of_a_page_is_added_after_its_text(self):
+        # A page of new OCR whose text the OGL paragraphs of its page don't
+        # hold (the notes under a Hexapla table, #722) is added after them;
+        # one that repeats them is not.
+        extract = _extract(self.HEADS, TestSplitVolume.PARAS)
+        extract["paragraphs"][1]["text"] = "ἐν ἀρχῇ ἦν ὁ λόγος καὶ ὁ λόγος ἦν πρὸς τὸν θεόν"
+        notes = {"cols": (11, 12), "text": "V. 7. B: Ο’, στερεώσεις. Θ., ἀποκάλυψον, revela.",
+                 "scan": "x", "stem": None, "title": None, "ocr_source": "calfa"}
+        again = {**notes, "text": "ἐν ἀρχῇ ἦν ὁ λόγος καὶ ὁ λόγος ἦν πρὸς τὸν θεόν"}
+        (_, _, units), = ogpg.split_volume("Vol.-45", extract, [], ocr=[notes, again])
+        assert [u["ref"] for u in units][:4] == ["ogpg.vol-045.c0009.1", "ogpg.vol-045.c0011.1",
+                                                 "ogpg.vol-045.c0011.2", "ogpg.vol-045.c0013.1"]
+        assert units[2]["text"] == notes["text"]
+
     def test_a_pages_notes_are_marked_editorial(self, tmp_path: Path):
         d = tmp_path / "ocr"
         d.mkdir()

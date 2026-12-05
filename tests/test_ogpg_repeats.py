@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import pytest
+
 from scripts.ingest import _ogpg_columns as oc
 from scripts.ingest import _ogpg_repeats as rep
 from scripts.ingest import ogpg
@@ -81,6 +86,75 @@ class TestFindRepeats:
         paras = _paras([(24, "a"), (26, "c"), (31, "b"), (33, "d")])
         out = ogpg._in_place(paras, {"031": "025"})
         assert [p["text"] for p in out] == ["a", "b", "c", "d"]
+
+
+class TestKnownRuns:
+    """Runs of repeated leaves given per scan (``KNOWN_RUNS``, #722)."""
+
+    RUNS = {"njp.x_ocr": ((30, 33, 20), (40, 41, 50))}
+
+    def test_runs_are_added_and_numbered_past(self, monkeypatch):
+        monkeypatch.setattr(rep, "KNOWN_RUNS", self.RUNS)
+        # 30–33 repeat 20–23; 22 has no text but 32 has: 32 takes its place.
+        # 40–41 are dropped in favour of 50–51, and 41 is not in the scan.
+        paras = _paras([(20, "a"), (21, "b"), (30, "a'"), (31, "b'"), (32, "c"),
+                        (33, "d'"), (23, "d"), (40, "e")])
+        found = rep.Repeats({"045": "044"}, {"033": "023"})
+        out = rep.with_known_runs(found, "njp.x_ocr", paras)
+        assert out.pages == {"030": "020", "031": "021", "033": "023", "041": "051",
+                             "045": "044"}
+        assert out.moved == {"032": "022", "040": "050"}
+
+    def test_a_second_copy_does_not_take_a_filled_place(self, monkeypatch):
+        monkeypatch.setattr(rep, "KNOWN_RUNS", {"njp.x_ocr": ((30, 30, 20), (40, 40, 20))})
+        out = rep.with_known_runs(rep.Repeats({}), "njp.x_ocr", _paras([(30, "x"), (40, "y")]))
+        assert out.moved == {"030": "020"} and out.pages == {"040": "020"}
+
+    def test_a_detected_reverse_repeat_keeps_the_counterpart(self, monkeypatch):
+        # Detection took 50 for a copy of 40, the run says 40 repeats 50:
+        # 50 keeps its place, so one copy stays.
+        monkeypatch.setattr(rep, "KNOWN_RUNS", {"njp.x_ocr": ((40, 40, 50),)})
+        found = rep.Repeats({"050": "040"}, {"051": "041"})
+        out = rep.with_known_runs(found, "njp.x_ocr", _paras([(40, "e"), (50, "e'")]))
+        assert out.pages == {"040": "050"} and out.moved == {"051": "041"}
+
+    def test_other_scans_are_unchanged(self, monkeypatch):
+        monkeypatch.setattr(rep, "KNOWN_RUNS", self.RUNS)
+        found = rep.Repeats({"045": "044"})
+        assert rep.with_known_runs(found, "hvd.y_ocr", []) is found
+        assert rep.with_known_runs(found, None, []) is found
+
+    def test_map_columns_skips_a_known_run(self, monkeypatch):
+        # Pages 10–49 print cols. 1–60, but 30–39 are a second copy of 20–29
+        # whose heads the OCR lost: the pages after the run keep their columns.
+        monkeypatch.setattr(rep, "KNOWN_RUNS", {"njp.x_ocr": ((30, 39, 20),)})
+        col_of = {p: 2 * (p - 10) + 1 for p in range(10, 30)}
+        col_of.update({p: 2 * (p - 20) + 1 for p in range(40, 70)})
+        heads = _heads(list(range(10, 30)) + list(range(30, 70)), col_of)
+        heads = [(s, n if not 30 <= int(s) <= 39 else []) for s, n in heads]
+        r = rep.with_known_runs(rep.Repeats({}), "njp.x_ocr", [])
+        m = oc.map_columns(heads, skip=set(r.pages) | set(r.moved))
+        assert m.columns["029"] == (39, 40)
+        assert m.columns["035"] is None
+        assert m.columns["040"] == (41, 42)
+
+    def test_pg_16_part_3_is_mapped_by_its_running_heads(self):
+        # The real scan (#722): Ezekiel's first Symmachus page (scan page 22)
+        # prints col. 2401; page 151 prints 2579 in its head.
+        path = Path(__file__).resolve().parents[1] / "data/raw/ogpg/_extract/vol-016-pt3.json"
+        if not path.exists() or path.read_bytes().startswith(b"version https://git-lfs"):
+            pytest.skip("PG 16 part 3 extraction not materialized")
+        extract = json.loads(path.read_text(encoding="utf-8"))
+        r = ogpg.volume_repeats(extract)
+        m = oc.map_columns([(s, n) for s, n in extract["page_heads"]],
+                           skip=set(r.pages) | set(r.moved))
+        assert m.columns["021"] == (2399, 2400)
+        assert m.columns["022"] == (2401, 2402)
+        assert m.columns["065"] == (2447, 2448)
+        assert m.columns["099"] == (2495, 2496)
+        assert m.columns["141"] == (2559, 2560)
+        assert m.columns["151"] == (2579, 2580)
+        assert r.moved["050"] == "040" and "060" in r.pages
 
 
 def _heads(pages: list[int], col_of: dict[int, int]) -> list[tuple[str, list[int]]]:
