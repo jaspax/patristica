@@ -102,6 +102,24 @@ COPY_AGREE = 0.25
 
 _COL_REF = re.compile(r"\.c(\d+)\.\d+$")
 
+# Reading a leaf's running head from its image (#845), where the copy's own OCR
+# missed it: only the top HEAD_PCT % of the leaf, through IIIF, at HEAD_WIDTH px;
+# Tesseract reads the top HEAD_FRACTIONS of that strip (9, 12 and 15 % of the
+# page) and the numbers of at least MIN_HEAD on each first line with a digit.
+HEAD_PCT = 15
+HEAD_WIDTH = 2400
+HEAD_FRACTIONS = (0.6, 0.8, 1.0)
+MIN_HEAD = 7
+# The walk for an unplaced page: a reading this many columns off moves to the
+# leaf it implies; at most WALK_FIRST strips in the best copy, WALK_OTHER in
+# each next one; a leaf whose head is unread is accepted when one up to
+# NEIGHBOUR leaves away reads exactly the columns the map gives it.
+WALK_NEAR = 40
+WALK_FIRST = 5
+WALK_OTHER = 3
+NEIGHBOUR = 3
+_HEAD_NUM = re.compile(r"\d{1,4}")
+
 
 def page_of(col: int) -> int:
     return col if col % 2 else col - 1
@@ -120,9 +138,11 @@ class Archive:
                                    follow_redirects=True)
         self.throttle, self._last = throttle, 0.0
 
-    def get(self, url: str, attempts: int = 5, **params) -> httpx.Response:
+    def get(self, url: str, attempts: int = 5, retry: tuple[int, ...] = (),
+            **params) -> httpx.Response:
         """GET with retries; raises ``httpx.HTTPError`` (a transport error or the
-        last 5xx/429 status) once ``attempts`` have failed."""
+        last 5xx/429 status) once ``attempts`` have failed.  Statuses in
+        ``retry`` are retried too, and returned after the last attempt."""
         for attempt in range(attempts):
             wait = self._last + self.throttle - time.monotonic()
             if wait > 0:
@@ -136,7 +156,8 @@ class Archive:
                     raise
                 log.debug("%s: %s, retrying", url, e)
             else:
-                if r.status_code < 500 and r.status_code != 429:
+                if r.status_code < 500 and r.status_code != 429 and (
+                        r.status_code not in retry or last):
                     return r
                 if last:
                     r.raise_for_status()
@@ -461,17 +482,20 @@ class Leaf:
     item: str
     leaf: int
     cols: tuple[int, int]
-    supported: bool         # its own running head prints one of its columns
+    supported: bool         # its running head prints one of its columns (IA's OCR or ours)
     greek: int              # Greek letters in the copy's OCR of it
     before: bool            # our text confirms the copy's map before it (``trust``)
     after: bool             # and after it
-    contradicted: bool = False  # its running head prints a nearby column, not its own
+    contradicted: bool = False  # a head reading prints a nearby column, and none its own
+    neighbour: bool = False  # its head is unread, but a leaf near it reads the mapped columns
+    image_head: bool = False  # supported by our reading of its image, not IA's OCR
 
     @property
     def trusted(self) -> bool:
-        """Its own running head prints its column, or our text confirms the
-        copy's map on both sides of it; never when its head prints another
-        column near its own (the map is off there, whatever our text says).
+        """Its own running head prints its column, a leaf next to it reads the
+        columns the copy's map gives it (``NEIGHBOUR``), or our text confirms
+        the copy's map on both sides of it; never when a reading of its head
+        prints another column near its own and none its own.
 
         The head alone suffices: the copy's map is read from its printed
         heads, and where our own column refs are off (#756) our text would
@@ -479,26 +503,73 @@ class Leaf:
         """
         if self.contradicted:
             return False
-        return self.supported or (self.before and self.after)
+        return self.supported or self.neighbour or (self.before and self.after)
+
+    @property
+    def how(self) -> str:
+        """What placed it: ``ia_head``, ``image_head``, ``neighbour`` or ``both_sides``."""
+        if self.supported:
+            return "image_head" if self.image_head else "ia_head"
+        return "neighbour" if self.neighbour else "both_sides"
 
     def rank(self) -> tuple:
         return (self.trusted, self.greek >= GREEK_LETTERS, self.supported,
                 self.before + self.after, self.greek)
 
 
-def leaves_of(item: str, pages: list[str], diffs: dict[int, list[int]]
-              ) -> dict[int, list[Leaf]]:
-    """Every mapped leaf of a copy, by the page (first column) it prints."""
+def leaves_of(item: str, pages: list[str], diffs: dict[int, list[int]],
+              heads: dict[int, list[int] | None] | None = None) -> dict[int, list[Leaf]]:
+    """Every mapped leaf of a copy, by the page (first column) it prints.
+
+    ``heads`` holds our own readings of some leaves' running heads from their
+    images (``Heads``): a leaf is supported when IA's OCR or our reading prints
+    one of its columns, contradicted only when neither does and one prints a
+    nearby column (IA's OCR often misreads a digit, #845), and supported by a
+    neighbour when its head is unread but a leaf up to ``NEIGHBOUR`` away, in a
+    stretch where the map advances evenly, reads exactly its mapped columns.
+    """
+    heads = heads or {}
+    cmap = column_map(pages)
+    out: dict[int, list[Leaf]] = defaultdict(list)
+    for leaf, span in cmap.items():
+        out[page_of(span[0])].append(_make_leaf(item, pages, cmap, diffs, heads, leaf))
+    return out
+
+
+def _make_leaf(item: str, pages: list[str], cmap: dict[int, tuple[int, int]],
+               diffs: dict[int, list[int]], heads: dict[int, list[int] | None],
+               leaf: int) -> Leaf:
+    """One mapped leaf of a copy, judged as ``leaves_of`` says."""
     from scripts.ingest import _ogpg_columns as cols
 
-    out: dict[int, list[Leaf]] = defaultdict(list)
-    for leaf, span in column_map(pages).items():
-        heads = cols.head_numbers(pages[leaf])
-        supported = bool(heads & set(span))
-        contradicted = not supported and any(abs(n - span[0]) <= CONTRADICTION for n in heads)
-        out[page_of(span[0])].append(Leaf(item, leaf, span, supported, greek_letters(pages[leaf]),
-                                          *trust(diffs, leaf, supported), contradicted))
-    return out
+    span = cmap[leaf]
+    ia = cols.head_numbers(pages[leaf])
+    ours = set(heads.get(leaf) or ())
+    ia_ok, ours_ok = bool(ia & set(span)), bool(ours & set(span))
+    supported = ia_ok or ours_ok
+    near = any(abs(n - span[0]) <= CONTRADICTION for n in ia | ours)
+    neighbour = (not supported and leaf in heads and not ours
+                 and _neighbour_reads(leaf, cmap, heads))
+    contradicted = not supported and not neighbour and near
+    return Leaf(item, leaf, span, supported, greek_letters(pages[leaf]),
+                *trust(diffs, leaf, supported), contradicted, neighbour, ours_ok and not ia_ok)
+
+
+def _neighbour_reads(leaf: int, cmap: dict[int, tuple[int, int]],
+                     heads: dict[int, list[int] | None]) -> bool:
+    """Whether a leaf up to NEIGHBOUR away reads exactly the columns the map
+    gives it, with the map advancing evenly from ``leaf`` to it (no plate or
+    missing leaf between them)."""
+    for d in range(1, NEIGHBOUR + 1):
+        for k in (leaf - d, leaf + d):
+            if k not in cmap or not set(heads.get(k) or ()) & set(cmap[k]):
+                continue
+            lo, hi = min(leaf, k), max(leaf, k)
+            steps = {cmap[j + 1][0] - cmap[j][0] if j in cmap and j + 1 in cmap else None
+                     for j in range(lo, hi)}
+            if len(steps) == 1 and steps.pop() in (1, 2):     # one or two columns a leaf
+                return True
+    return False
 
 
 def usable(row: dict) -> bool:
@@ -531,7 +602,8 @@ def locate(ia: Archive, pages_file: Path, cache_dir: Path = CACHE_DIR,
             for row in copies.get(vol, []):
                 item = row["ia_id"]
                 pages = item_pages(ia, item, cache_dir)
-                for page, ls in leaves_of(item, pages or [], load_diffs(item, cache_dir)).items():
+                for page, ls in leaves_of(item, pages or [], load_diffs(item, cache_dir),
+                                          Heads(item, cache_dir).readings).items():
                     found[page].extend(ls)
             by_vol[vol] = found
         options = by_vol[vol].get(r["cols"][0], [])
@@ -541,7 +613,7 @@ def locate(ia: Archive, pages_file: Path, cache_dir: Path = CACHE_DIR,
         if best is not None:
             rec.update(ia_id=best.item, leaf=best.leaf, supported=best.supported,
                        ia_greek=best.greek, both_sides=best.before and best.after,
-                       options=len(trusted))
+                       options=len(trusted), how=best.how)
         else:
             rec["untrusted"] = len(options)
         out.append(rec)
@@ -554,6 +626,222 @@ def locate(ia: Archive, pages_file: Path, cache_dir: Path = CACHE_DIR,
              sum(r["supported"] for r in placed), len(out) - len(placed),
              cache_dir / "pages.jsonl")
     return out
+
+
+# ---------------------------------------------------------------------------
+# Reading running heads from the images (#845)
+# ---------------------------------------------------------------------------
+
+
+def read_head_numbers(image: bytes) -> list[int]:
+    """The column numbers in a head strip's image (``HEAD_FRACTIONS``, ``MIN_HEAD``)."""
+    import io
+    import subprocess
+
+    from PIL import Image, ImageOps
+
+    g = ImageOps.grayscale(Image.open(io.BytesIO(image)))
+    if g.width < HEAD_WIDTH:
+        g = g.resize((HEAD_WIDTH, round(g.height * HEAD_WIDTH / g.width)))
+    nums: set[int] = set()
+    for frac in HEAD_FRACTIONS:
+        buf = io.BytesIO()
+        g.crop((0, 0, g.width, max(1, round(g.height * frac)))).save(buf, "PNG")
+        text = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"],
+                              input=buf.getvalue(), capture_output=True, check=False
+                              ).stdout.decode("utf-8", errors="replace")
+        line = next((ln for ln in text.splitlines() if _HEAD_NUM.search(ln)), None)
+        if line:
+            nums |= {int(n) for n in _HEAD_NUM.findall(line) if int(n) >= MIN_HEAD}
+    return sorted(nums)
+
+
+class Heads:
+    """Our readings of a copy's running heads from its images, by position in
+    its OCR (``[]`` when no number could be read), cached in ``cache_dir/heads/``."""
+
+    def __init__(self, item: str, cache_dir: Path = CACHE_DIR) -> None:
+        self.item, self.cache_dir = item, cache_dir
+        self.path = cache_dir / "heads" / f"{item}.json"
+        self.readings: dict[int, list[int]] = (
+            {int(k): v for k, v in json.loads(self.path.read_text()).items()}
+            if self.path.exists() else {})
+        self.fetched = 0
+
+    def read(self, ia: Archive, position: int, pages: int) -> list[int] | None:
+        """The numbers in the head of the leaf at ``position``; None when its image
+        can't be had (no certain leaf number, or the request failed)."""
+        if position in self.readings:
+            return self.readings[position]
+        nums = _leaf_numbers(ia, self.item, self.cache_dir)
+        if len(nums) != pages or not 0 <= position < pages:
+            return None
+        url = (f"https://iiif.archive.org/iiif/{self.item}${nums[position]}"
+               f"/pct:0,0,100,{HEAD_PCT}/{HEAD_WIDTH},/0/default.jpg")
+        try:
+            r = ia.get(url, retry=(403,))
+        except httpx.HTTPError as e:
+            log.warning("%s leaf %d: %s", self.item, nums[position], e)
+            return None
+        if not r.is_success:
+            log.warning("%s leaf %d: HTTP %d", self.item, nums[position], r.status_code)
+            return None
+        self.fetched += 1
+        self.readings[position] = read_head_numbers(r.content)
+        return self.readings[position]
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".part")
+        tmp.write_text(json.dumps({str(k): v for k, v in sorted(self.readings.items())}))
+        tmp.rename(self.path)
+
+
+class _MappedCopy:
+    """A usable copy of a volume, for the walk: its OCR, map, text votes and heads."""
+
+    def __init__(self, ia: Archive, item: str, cache_dir: Path) -> None:
+        from scripts.ingest import _ogpg_columns as cols
+
+        self.item = item
+        self.pages = item_pages(ia, item, cache_dir) or []
+        self.cmap = column_map(self.pages)
+        self.diffs = load_diffs(item, cache_dir)
+        self.heads = Heads(item, cache_dir)
+        read = [k for k in range(len(self.pages)) if cols.head_numbers(self.pages[k])]
+        self.first_head, self.last_head = (read[0], read[-1]) if read else (None, None)
+
+    def leaf(self, k: int) -> Leaf:
+        return _make_leaf(self.item, self.pages, self.cmap, self.diffs, self.heads.readings, k)
+
+    def mapped(self, page: int) -> list[int]:
+        return [k for k, span in self.cmap.items() if page_of(span[0]) == page]
+
+    def beyond_heads(self, k: int) -> bool:
+        """Whether the map at leaf ``k`` is extrapolated past the copy's last (or
+        before its first) leaf whose head IA's OCR read."""
+        return self.first_head is None or not self.first_head <= k <= self.last_head
+
+    def step(self, k: int) -> int:
+        """Columns per leaf around ``k`` (2, or 1 in the volumes printed one
+        column to a page)."""
+        for a, b in ((k, k + 1), (k - 1, k)):
+            if a in self.cmap and b in self.cmap and self.cmap[b][0] > self.cmap[a][0]:
+                return self.cmap[b][0] - self.cmap[a][0]
+        return 2
+
+
+def _walk(ia: Archive, copy: _MappedCopy, cols: list[int], start: int, budget: int) -> None:
+    """Read heads from ``start`` towards the leaf that prints ``cols``: a reading
+    a few columns off moves to the leaf it implies, an unread one probes the
+    neighbours; stops at a leaf that reads ``cols`` or after ``budget`` strips."""
+    target, wanted, tried = cols[0], set(cols), set()
+    cand: int | None = start
+    for _ in range(budget):
+        if cand is None or cand in tried:
+            break
+        tried.add(cand)
+        nums = copy.heads.read(ia, cand, len(copy.pages))
+        if nums and wanted & set(nums):
+            return
+        near = [n for n in (nums or []) if n not in wanted and 0 < abs(n - target) <= WALK_NEAR]
+        if near:
+            m = min(near, key=lambda n: abs(n - target))
+            s = copy.step(cand)
+            d = (page_of(target) - page_of(m)) // 2 if s == 2 else target - m
+            cand = cand + (d or (1 if target > m else -1))
+        else:
+            probes = [cand + 1, cand - 1, start + 1, start - 1, start + 2, start - 2]
+            cand = next((q for q in probes if q not in tried and 0 <= q < len(copy.pages)), None)
+
+
+def read_heads(ia: Archive, cache_dir: Path = CACHE_DIR, table: Path = TABLE,
+               ocr_dir: Path = Path("data/ocr/ogpg"), volumes: set[str] | None = None,
+               limit: int | None = None) -> dict[str, int]:
+    """Place the pages ``locate`` left unplaced although a usable copy maps a
+    leaf to them, by reading running heads from the images (#845).
+
+    For each such page (not one in ``ocr_dir`` already, nor a Hexapla page of
+    PG 16.2/16.3, #722), the volume's usable copies are walked in the order of
+    their best leaf for it (``_walk``: WALK_FIRST strips in the first, WALK_OTHER
+    in each next), until one of its leaves is trusted (``leaves_of`` with our
+    readings: the head, or a neighbour's).  The page's record in
+    ``pages.jsonl`` then gets that leaf and ``how``, as ``locate`` would give it
+    with the readings cached; ``locate`` reproduces it.  A page still unplaced
+    whose leaf lies past the copy's head-read leaves (front or back matter, an
+    index) is listed in ``beyond_heads.jsonl`` for the coverage pass instead.
+    """
+    pages_file = cache_dir / "pages.jsonl"
+    recs = [json.loads(line) for line in pages_file.read_text(encoding="utf-8").splitlines()]
+    filled: set[tuple[str, int]] = set()
+    for f in ocr_dir.glob("vol-*.jsonl"):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            filled.add((f.stem, json.loads(line)["cols"][0]))
+    usable_copies: dict[str, list[str]] = defaultdict(list)
+    for row in read_table(table):
+        if usable(row):
+            usable_copies[row["volume"]].append(row["ia_id"])
+    todo = [i for i, r in enumerate(recs)
+            if not r["ia_id"] and r.get("untrusted")
+            and r["volume"] not in ("vol-016-pt2", "vol-016-pt3")
+            and (r["volume"], r["cols"][0]) not in filled
+            and (not volumes or r["volume"] in volumes)]
+    if limit is not None:
+        todo = todo[:limit]
+    log.info("%d unplaced pages with a usable copy to read heads for", len(todo))
+    counts: Counter[str] = Counter()
+    beyond = []
+    loaded: dict[str, _MappedCopy] = {}
+    for n, i in enumerate(sorted(todo, key=lambda i: (recs[i]["volume"], recs[i]["cols"][0])), 1):
+        r = recs[i]
+        if any(c.item not in usable_copies[r["volume"]] for c in loaded.values()):
+            for c in loaded.values():
+                c.heads.save()
+            loaded = {}                     # a new volume: drop the last one's copies
+        for item in usable_copies[r["volume"]]:
+            if item not in loaded:
+                loaded[item] = _MappedCopy(ia, item, cache_dir)
+        page = r["cols"][0]
+        order = sorted(loaded.values(), key=lambda c: max(
+            (c.leaf(k).rank() for k in c.mapped(page)), default=(False,)), reverse=True)
+        best: Leaf | None = None
+        for j, copy in enumerate(order):
+            mapped = copy.mapped(page)
+            if not mapped:
+                continue
+            start = max(mapped, key=lambda k: copy.leaf(k).rank())
+            _walk(ia, copy, r["cols"], start, WALK_FIRST if j == 0 else WALK_OTHER)
+            trusted = [lf for c in order for k in c.mapped(page) if (lf := c.leaf(k)).trusted]
+            if trusted:
+                best = max(trusted, key=Leaf.rank)
+                break
+        if best is not None:
+            r.pop("untrusted", None)
+            r.update(ia_id=best.item, leaf=best.leaf, supported=best.supported,
+                     ia_greek=best.greek, both_sides=best.before and best.after,
+                     options=1, how=best.how)
+            counts[best.how] += 1
+        else:
+            first = next((c for c in order if c.mapped(page)), None)
+            if first is not None and first.beyond_heads(min(first.mapped(page))):
+                beyond.append({k: r[k] for k in ("volume", "work", "cols", "cause")})
+                counts["beyond_heads"] += 1
+            else:
+                counts["unplaced"] += 1
+        if n % 25 == 0:
+            for c in loaded.values():
+                c.heads.save()
+            log.info("[%d/%d] %s", n, len(todo), dict(counts))
+    for c in loaded.values():
+        c.heads.save()
+    tmp = pages_file.with_suffix(".part")
+    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs),
+                   encoding="utf-8")
+    tmp.rename(pages_file)
+    (cache_dir / "beyond_heads.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in beyond), encoding="utf-8")
+    log.info("read heads for %d pages: %s -> %s", len(todo), dict(counts), pages_file)
+    return dict(counts)
 
 
 # ---------------------------------------------------------------------------
@@ -725,6 +1013,10 @@ def main(argv: list[str] | None = None) -> int:
     lo = sub.add_parser("locate", help="choose a leaf for every page that needs OCR")
     lo.add_argument("--pages", type=Path, required=True,
                     help="scripts.ogpg_coverage --scans --pages output")
+    rh = sub.add_parser("read-heads", help="place unplaced pages by reading running heads "
+                        "from their images (#845)")
+    rh.add_argument("--volume", action="append", help="only these volumes (vol-075)")
+    rh.add_argument("--limit", type=int, help="at most this many pages")
     fe = sub.add_parser("fetch", help="download the located pages' images")
     fe.add_argument("--images-dir", type=Path, default=IMAGES_DIR)
     fe.add_argument("--volume", action="append", help="only these volumes (vol-075)")
@@ -738,6 +1030,9 @@ def main(argv: list[str] | None = None) -> int:
         identify(ia, args.raw_dir, args.cache_dir)
     elif args.cmd == "locate":
         locate(ia, args.pages, args.cache_dir)
+    elif args.cmd == "read-heads":
+        read_heads(ia, args.cache_dir, volumes=set(args.volume) if args.volume else None,
+                   limit=args.limit)
     elif args.cmd == "fetch":
         fetch(ia, args.cache_dir, args.images_dir,
               set(args.volume) if args.volume else None, args.limit)
