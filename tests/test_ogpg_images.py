@@ -243,3 +243,99 @@ def test_image_url_follows_the_scandata_leaf_numbers(tmp_path: Path) -> None:
         "https://iiif.archive.org/iiif/b$2/full/max/0/default.jpg", 2)
     # A scandata that doesn't match the OCR, and no zip: not guessed.
     assert oi.image_url(_FakeArchive([], pages=5), "c", 1, 3, tmp_path) is None
+
+
+# --- #845: running heads read from the images --------------------------------
+
+
+def test_our_reading_of_the_head_supports_a_leaf_ias_ocr_misread() -> None:
+    pages = _copy_pages({leaf: 11 + 2 * leaf for leaf in range(20)})
+    pages[5] = "25 TITLE 26\n" + _passage(21)      # IA's OCR misread the head (map: 21)
+    (lf,) = oi.leaves_of("x", pages, {}, {5: [21]})[21]
+    assert lf.supported and lf.image_head and not lf.contradicted and lf.trusted
+    assert lf.how == "image_head"
+    # Our reading of another nearby column contradicts it, as IA's would.
+    (lf,) = oi.leaves_of("x", pages, {}, {5: [27]})[21]
+    assert lf.contradicted and not lf.trusted
+
+
+def test_an_unread_head_is_trusted_by_a_neighbour_reading_its_mapped_columns() -> None:
+    pages = _copy_pages({leaf: 11 + 2 * leaf for leaf in range(20)})
+    pages[5] = ""                                  # no OCR text, no head: a blank in IA's OCR
+    pages[6] = ""
+    assert not oi.leaves_of("x", pages, {})[21][0].trusted
+    (lf,) = oi.leaves_of("x", pages, {}, {5: [], 6: [], 7: [25]})[21]
+    assert lf.neighbour and lf.trusted and lf.how == "neighbour"
+    # A neighbour more than NEIGHBOUR leaves away, or one that read nothing, doesn't count.
+    assert not oi.leaves_of("x", pages, {}, {5: [], 9: [29]})[21][0].trusted
+    assert not oi.leaves_of("x", pages, {}, {5: [], 6: []})[21][0].trusted
+
+
+def test_the_neighbour_rule_needs_the_map_to_advance_evenly() -> None:
+    cmap = {5: (21, 22), 6: (23, 24), 7: (29, 30)}   # a missing leaf between 6 and 7
+    assert oi._neighbour_reads(5, cmap, {6: [23]})
+    assert not oi._neighbour_reads(5, cmap, {7: [29]})
+
+
+class _ReadAt:
+    """Heads stand-in: fixed readings by position, recording what was read."""
+
+    def __init__(self, readings: dict[int, list[int]]) -> None:
+        self.fixed, self.readings, self.seen = readings, {}, []
+
+    def read(self, ia, position: int, pages: int) -> list[int] | None:
+        self.seen.append(position)
+        self.readings[position] = self.fixed.get(position, [])
+        return self.readings[position]
+
+
+def test_the_walk_follows_an_off_reading_and_probes_past_an_unread_one() -> None:
+    copy = oi._MappedCopy.__new__(oi._MappedCopy)
+    copy.pages = [""] * 30
+    copy.cmap = {k: (11 + 2 * k, 12 + 2 * k) for k in range(30)}
+    # Columns 41/42 are wanted; leaf 8 reads 31 instead.
+    copy.heads = _ReadAt({8: [31], 10: [], 11: [43]})
+    oi._walk(None, copy, [41, 42], 8, 5)
+    # 31 is 10 columns below 41: five pages, so leaf 13; it reads nothing, so ±1 are probed.
+    assert copy.heads.seen[:2] == [8, 13]
+    copy.heads = _ReadAt({8: [41]})
+    oi._walk(None, copy, [41, 42], 8, 5)
+    assert copy.heads.seen == [8]                  # found at once
+
+
+def test_read_heads_places_a_page_and_lists_one_beyond_the_heads(tmp_path: Path,
+                                                                  monkeypatch) -> None:
+    cache = tmp_path / "cache"
+    cols = {leaf: 11 + 2 * leaf for leaf in range(20)}
+    pages = _copy_pages(cols)
+    pages[5] = ""                                  # page 21: blank in IA's OCR
+    for leaf in range(16, 20):                     # past the last head IA read: 41-49
+        pages[leaf] = _passage(cols[leaf])
+    _cache_item(cache, "good", pages)
+    copy = oi.Copy("good", VOL, 20, 20, 11, 50, 100, 0.95, 0, 0, diffs={})
+    oi.save_diffs(copy, cache)
+    table = tmp_path / "t.csv"
+    oi.write_table([copy], table)
+    recs = [{"volume": VOL, "work": f"ogpg/{VOL}/a", "cols": [c, c + 1], "cause": "blank",
+             "ia_id": None, "untrusted": 1} for c in (21, 45)]
+    (cache / "pages.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+    ocr = tmp_path / "ocr"
+    ocr.mkdir()
+    readings = {"$5/": [21]}                       # leaf 5's image shows column 21
+
+    def read(image: bytes) -> list[int]:
+        return next((v for k, v in readings.items() if k.encode() in image), [])
+    monkeypatch.setattr(oi, "read_head_numbers", read)
+    ia = _FakeArchive([], pages=20)
+    counts = oi.read_heads(ia, cache, table, ocr)
+    out = [json.loads(line) for line in (cache / "pages.jsonl").read_text().splitlines()]
+    assert out[0]["ia_id"] == "good" and out[0]["leaf"] == 5 and out[0]["how"] == "image_head"
+    assert "untrusted" not in out[0] and out[1]["ia_id"] is None
+    beyond = [json.loads(line) for line in (cache / "beyond_heads.jsonl").read_text().splitlines()]
+    assert [b["cols"][0] for b in beyond] == [45]
+    assert counts == {"image_head": 1, "beyond_heads": 1}
+    # Readings are cached: a second run fetches no image, and locate reproduces the place.
+    n = len(ia.urls)
+    oi.read_heads(ia, cache, table, ocr)
+    assert not [u for u in ia.urls[n:] if "iiif" in u]
+    assert json.loads((cache / "heads" / "good.json").read_text())["5"] == [21]
