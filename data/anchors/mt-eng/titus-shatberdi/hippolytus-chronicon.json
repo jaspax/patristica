@@ -1,0 +1,19 @@
+{
+ "work_id": "mt-eng/titus-shatberdi/hippolytus-chronicon",
+ "anchor": "titus-shatberdi/hippolytus-chronicon",
+ "method": "cd4ac1843c0db506",
+ "anchor_cuts": "42ff7d0912144a9f",
+ "words": "3e0c283241b32e1b",
+ "model": "voyage/voyage-4-large",
+ "stats": {"beads": 116, "calibration": [0.4207, 0.3654], "converged": false, "fallback_paragraphs": 0, "one_one": 1.0, "one_one_anchored": 1.0, "one_one_provisional": 0.7759, "rounds": 4, "units": 116},
+ "paragraphs": {
+  "Satb.HippChron.0": {"words": "9043a328b14da354", "starts": [0]},
+  "Satb.HippChron.I": {"words": "e1e35aa8168c886e", "starts": [0, 28, 49, 74, 99, 123, 144, 165, 191, 208, 229, 252, 276, 296, 314, 341]},
+  "Satb.HippChron.II": {"words": "caac1bb5e74f6456", "starts": [0, 21, 41, 64, 85, 122]},
+  "Satb.HippChron.III": {"words": "38ac051637e24db1", "starts": [0, 27, 61, 77, 93, 132, 156, 181, 210, 232, 255, 278, 296, 318, 344, 373, 402, 421, 435, 453, 487]},
+  "Satb.HippChron.IV": {"words": "c602bb22a1d9fc59", "starts": [0, 26, 49, 73, 85, 115, 137, 157, 180, 202, 234, 254, 264, 293, 313]},
+  "Satb.HippChron.V": {"words": "af238eca9f18235a", "starts": [0, 18, 43, 75, 86, 99, 133, 165, 169, 194, 205, 228, 260, 277, 308, 338]},
+  "Satb.HippChron.VI": {"words": "3f303a0c8cd39fba", "starts": [0, 13, 47, 59, 64, 98, 118, 133, 167, 195, 231, 255, 280, 310, 334, 353, 368, 395, 431]},
+  "Satb.HippChron.VII": {"words": "8e0146cadc5393d0", "starts": [0, 20, 39, 75, 92, 108, 148, 171, 200, 223, 253, 274, 293, 306, 324, 345, 363, 404, 424, 444, 488, 510]}
+ }
+}

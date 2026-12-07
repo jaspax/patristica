@@ -1,0 +1,26 @@
+{
+ "work_id": "mt-eng/titus-hagiography/coll-hag-1/life-of-abibos-of-nekresi-a",
+ "anchor": "titus-hagiography/coll-hag-1/life-of-abibos-of-nekresi-a",
+ "method": "cd4ac1843c0db506",
+ "anchor_cuts": "b85d8264d9830f11",
+ "words": "feda6a99d631ed0c",
+ "model": "voyage/voyage-4-large",
+ "stats": {"beads": 91, "calibration": [0.3783, 0.3535], "converged": false, "fallback_paragraphs": 0, "one_one": 0.9783, "one_one_anchored": 0.9891, "one_one_provisional": 0.7609, "rounds": 4, "units": 91},
+ "paragraphs": {
+  "AbibA.1.1": {"words": "37c94cae0a94abfc", "starts": [0, 19, 35, 54, 75, 95, 119, 138, 153, 196]},
+  "AbibA.1.2": {"words": "4e7e51361478017e", "starts": [0, 37, 58, 91]},
+  "AbibA.2.1": {"words": "78bc85f1473a3248", "starts": [0, 29, 45, 69]},
+  "AbibA.2.2": {"words": "74db20aaea2808ca", "starts": [0, 20, 45, 75, 102]},
+  "AbibA.2.3": {"words": "08a43593e1e508b1", "starts": [0, 25, 51, 75, 94, 122, 152]},
+  "AbibA.2.4": {"words": "77493421f02d63b8", "starts": [0, 25, 51, 83, 111, 127, 144, 164, 184, 216]},
+  "AbibA.2.5": {"words": "cd4b733f28d6c18f", "starts": [0, 23, 46, 72]},
+  "AbibA.2.6": {"words": "c809e31893cdcfd7", "starts": [0, 22, 37]},
+  "AbibA.2.7": {"words": "01d3e3e66b825011", "starts": [0, 13, 30, 54, 81, 103, 121, 140, 166, 188, 207, 236, 254, 275, 300, 320]},
+  "AbibA.2.8": {"words": "d5da707259ed91d7", "starts": [0, 29]},
+  "AbibA.2.9": {"words": "18d350a593661d03", "starts": [0, 16, 41, 68, 81]},
+  "AbibA.3.1": {"words": "9334ea677673172e", "starts": [0, 20, 45, 73, 94]},
+  "AbibA.3.2": {"words": "ec7733f756765ee0", "starts": [0, 20, 43, 61]},
+  "AbibA.3.3": {"words": "6a3a878ecb3a0462", "starts": [0, 26, 48, 69, 102, 113, 142]},
+  "AbibA.3.4": {"words": "52b48beb306bf2ae", "starts": [0, 31, 54, 81, 89]}
+ }
+}

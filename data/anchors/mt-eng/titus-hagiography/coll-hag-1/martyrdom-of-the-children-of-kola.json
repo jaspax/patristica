@@ -1,0 +1,19 @@
+{
+ "work_id": "mt-eng/titus-hagiography/coll-hag-1/martyrdom-of-the-children-of-kola",
+ "anchor": "titus-hagiography/coll-hag-1/martyrdom-of-the-children-of-kola",
+ "method": "cd4ac1843c0db506",
+ "anchor_cuts": "fea4bd9f99705686",
+ "words": "da957e85ab418b91",
+ "model": "voyage/voyage-4-large",
+ "stats": {"beads": 46, "calibration": [0.7812, 0.218], "converged": true, "fallback_paragraphs": 1, "one_one": 0.9375, "one_one_anchored": 0.9583, "one_one_provisional": 0.625, "rounds": 2, "units": 47},
+ "paragraphs": {
+  "LibKol.0.2": {"words": "66efb894884f117e", "starts": [0]},
+  "LibKol.1.1": {"words": "71c860494a5a2924", "starts": [0, 20, 41, 62, 89, 113, 134, 152]},
+  "LibKol.1.2": {"words": "a720e9460dc13b67", "starts": [0, 25, 56]},
+  "LibKol.1.3": {"words": "89b1ceef6b2de4e3", "starts": [0, 26, 39]},
+  "LibKol.1.4": {"words": "4b48063a8f8cbb64", "starts": [0, 26, 32, 61, 69, 102, 124, 136, 155]},
+  "LibKol.2.1": {"words": "c8063a5f969b57d6", "starts": [0, 31, 43, 70, 98, 119, 139, 175, 196, 218, 238]},
+  "LibKol.3.1": {"words": "1562c001faf2ab26", "starts": [0, 12, 40, 58, 73, 104, 114, 140, 170, 192]},
+  "LibKol.3.2": {"words": "cd18d794621731b7", "starts": [0, 28]}
+ }
+}

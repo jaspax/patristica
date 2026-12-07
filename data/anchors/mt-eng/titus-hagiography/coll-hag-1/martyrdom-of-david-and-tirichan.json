@@ -1,0 +1,30 @@
+{
+ "work_id": "mt-eng/titus-hagiography/coll-hag-1/martyrdom-of-david-and-tirichan",
+ "anchor": "titus-hagiography/coll-hag-1/martyrdom-of-david-and-tirichan",
+ "method": "cd4ac1843c0db506",
+ "anchor_cuts": "4c6a75941d9af57b",
+ "words": "40b536d8c52f845f",
+ "model": "voyage/voyage-4-large",
+ "stats": {"beads": 129, "calibration": [0.4118, 0.3511], "converged": true, "fallback_paragraphs": 0, "one_one": 0.9695, "one_one_anchored": 0.9771, "one_one_provisional": 0.542, "rounds": 3, "units": 129},
+ "paragraphs": {
+  "DavTir.0.2": {"words": "aecd7501eeaeeb25", "starts": [0]},
+  "DavTir.0.3": {"words": "f09867edc70d5d63", "starts": [0, 27, 50, 67, 83, 98, 113, 127, 150, 170]},
+  "DavTir.0.4": {"words": "bc4ab5eb0bb6988f", "starts": [0, 18, 30, 52, 65, 82]},
+  "DavTir.0.5": {"words": "74fdcdca50994dca", "starts": [0, 21, 56, 74, 89]},
+  "DavTir.0.6": {"words": "7e8967d1c52489fb", "starts": [0, 19, 39, 46]},
+  "DavTir.0.7": {"words": "ffa833de92b7e651", "starts": [0, 23, 38, 62, 79, 95, 105, 129, 151]},
+  "DavTir.2.1": {"words": "8e77aaf2c15a0f77", "starts": [0, 11, 35, 49, 83, 113, 135]},
+  "DavTir.2.2": {"words": "49024d2f725659f3", "starts": [0, 20, 33, 44, 75, 99]},
+  "DavTir.3.1": {"words": "1d3caf1f23454e89", "starts": [0, 26, 35, 57, 83, 96, 125, 153, 181, 199, 222]},
+  "DavTir.3.2": {"words": "9b97b3116306f753", "starts": [0, 14, 36, 57, 83, 109, 135, 149, 173]},
+  "DavTir.3.3": {"words": "a022bc743f7b48bb", "starts": [0, 24, 32, 55, 80, 102, 122, 138]},
+  "DavTir.3.4": {"words": "06eed5d14820b6d4", "starts": [0, 18, 45, 67, 88, 107, 127, 142, 184, 196, 216, 239, 262, 288]},
+  "DavTir.3.5": {"words": "607a0563d6bb5d6e", "starts": [0, 21, 47, 70]},
+  "DavTir.3.6": {"words": "00eea62487742860", "starts": [0, 19]},
+  "DavTir.3.7": {"words": "8a93b7631123f069", "starts": [0, 17, 52, 75, 106]},
+  "DavTir.3.8": {"words": "3e9d3ae8223f0d88", "starts": [0, 21, 39, 56, 77, 99, 117, 147, 164, 185, 210, 245, 277, 299]},
+  "DavTir.3.9": {"words": "f56aaafab3d35b47", "starts": [0, 29, 58]},
+  "DavTir.4.1": {"words": "5e96f5660457a3b9", "starts": [0, 13, 37, 60, 76, 101, 121]},
+  "DavTir.4.2": {"words": "5ea172f167a515ec", "starts": [0, 17, 48, 66]}
+ }
+}

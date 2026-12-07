@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "group": "titus-hagiography/coll-hag-1/martyrdom-of-gobron",
+ "pivot": "mt-eng/titus-hagiography/coll-hag-1/martyrdom-of-gobron",
+ "groups": 192,
+ "inputs": "7b162304c4d3cf0e",
+ "run": {"aligner": 2, "date": "2026-12-06", "method": "pivot star; banded monotonic DP over unit vectors (vecalign-style beads up to 4:1, baseline-corrected cosine), mutual-nearest-neighbour anchors, re-alignment of unaligned blocks", "models": ["voyage/voyage-4-large"], "params": {"anchor_margin": 0.25, "band": 24, "block": 1024, "full_cells": 4000000, "margin": 0.05, "merge_penalty": 0.06, "min_run": 3, "passes": 3, "prior": 0.0, "size_weight": 0.5}, "script": "scripts.align"},
+ "members": [
+  {"work_id": "mt-eng/titus-hagiography/coll-hag-1/martyrdom-of-gobron", "units": 192, "ids": "0e0abac5f2fd1a2a", "inputs": "52aa69ab31c77b51", "spans": "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++", "conf": "999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"},
+  {"work_id": "titus-hagiography/coll-hag-1/martyrdom-of-gobron", "units": 193, "ids": "c9981064257be65a", "inputs": "118ecdb25f85bcd4", "spans": ".++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++", "conf": "999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"}
+ ]
+}
