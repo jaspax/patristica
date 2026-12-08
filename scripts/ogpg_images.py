@@ -531,8 +531,35 @@ def leaves_of(item: str, pages: list[str], diffs: dict[int, list[int]],
     heads = heads or {}
     cmap = column_map(pages)
     out: dict[int, list[Leaf]] = defaultdict(list)
-    for leaf, span in cmap.items():
-        out[page_of(span[0])].append(_make_leaf(item, pages, cmap, diffs, heads, leaf))
+    for leaf in cmap:
+        for lf in _leaf_candidates(item, pages, cmap, diffs, heads, leaf):
+            out[page_of(lf.cols[0])].append(lf)
+    return out
+
+
+def _relocated(span: tuple[int, int], ours: set[int]) -> tuple[int, int] | None:
+    """The columns a leaf prints when our reading of its head shows another page
+    than the map gives it (one page within WALK_NEAR columns, none of its own)."""
+    if ours & set(span):
+        return None
+    hit = {page_of(n) for n in ours if 0 < abs(n - span[0]) <= WALK_NEAR + 1}
+    if len(hit) != 1:
+        return None
+    delta = hit.pop() - page_of(span[0])
+    return span[0] + delta, span[1] + delta
+
+
+def _leaf_candidates(item: str, pages: list[str], cmap: dict[int, tuple[int, int]],
+                     diffs: dict[int, list[int]], heads: dict[int, list[int] | None],
+                     leaf: int) -> list[Leaf]:
+    """A leaf as the map places it, and, when our reading of its head prints
+    another page (``_relocated``: the walk followed an off reading there), as
+    that page too, supported by its own head (#859)."""
+    out = [_make_leaf(item, pages, cmap, diffs, heads, leaf)]
+    moved = _relocated(cmap[leaf], set(heads.get(leaf) or ()))
+    if moved is not None:
+        out.append(Leaf(item, leaf, moved, True, greek_letters(pages[leaf]),
+                        *trust(diffs, leaf, True), image_head=True))
     return out
 
 
@@ -548,9 +575,10 @@ def _make_leaf(item: str, pages: list[str], cmap: dict[int, tuple[int, int]],
     ia_ok, ours_ok = bool(ia & set(span)), bool(ours & set(span))
     supported = ia_ok or ours_ok
     near = any(abs(n - span[0]) <= CONTRADICTION for n in ia | ours)
-    neighbour = (not supported and leaf in heads and not ours
+    # A neighbour vouches only for a leaf whose own head nothing contradicts (#859).
+    neighbour = (not supported and not near and leaf in heads and not ours
                  and _neighbour_reads(leaf, cmap, heads))
-    contradicted = not supported and not neighbour and near
+    contradicted = not supported and near
     return Leaf(item, leaf, span, supported, greek_letters(pages[leaf]),
                 *trust(diffs, leaf, supported), contradicted, neighbour, ours_ok and not ia_ok)
 
@@ -717,6 +745,14 @@ class _MappedCopy:
     def mapped(self, page: int) -> list[int]:
         return [k for k, span in self.cmap.items() if page_of(span[0]) == page]
 
+    def leaves(self, page: int) -> list[Leaf]:
+        """The candidate leaves for a page: those the map gives it, and those our
+        readings of their heads relocate to it (``_leaf_candidates``)."""
+        ks = set(self.mapped(page)) | {k for k in self.heads.readings if k in self.cmap}
+        return [lf for k in sorted(ks) for lf in _leaf_candidates(
+            self.item, self.pages, self.cmap, self.diffs, self.heads.readings, k)
+            if page_of(lf.cols[0]) == page]
+
     def beyond_heads(self, k: int) -> bool:
         """Whether the map at leaf ``k`` is extrapolated past the copy's last (or
         before its first) leaf whose head IA's OCR read."""
@@ -803,7 +839,7 @@ def read_heads(ia: Archive, cache_dir: Path = CACHE_DIR, table: Path = TABLE,
                 loaded[item] = _MappedCopy(ia, item, cache_dir)
         page = r["cols"][0]
         order = sorted(loaded.values(), key=lambda c: max(
-            (c.leaf(k).rank() for k in c.mapped(page)), default=(False,)), reverse=True)
+            (lf.rank() for lf in c.leaves(page)), default=(False,)), reverse=True)
         best: Leaf | None = None
         for j, copy in enumerate(order):
             mapped = copy.mapped(page)
@@ -811,7 +847,7 @@ def read_heads(ia: Archive, cache_dir: Path = CACHE_DIR, table: Path = TABLE,
                 continue
             start = max(mapped, key=lambda k: copy.leaf(k).rank())
             _walk(ia, copy, r["cols"], start, WALK_FIRST if j == 0 else WALK_OTHER)
-            trusted = [lf for c in order for k in c.mapped(page) if (lf := c.leaf(k)).trusted]
+            trusted = [lf for c in order for lf in c.leaves(page) if lf.trusted]
             if trusted:
                 best = max(trusted, key=Leaf.rank)
                 break

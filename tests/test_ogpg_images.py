@@ -339,3 +339,27 @@ def test_read_heads_places_a_page_and_lists_one_beyond_the_heads(tmp_path: Path,
     oi.read_heads(ia, cache, table, ocr)
     assert not [u for u in ia.urls[n:] if "iiif" in u]
     assert json.loads((cache / "heads" / "good.json").read_text())["5"] == [21]
+
+
+def test_a_neighbour_does_not_override_a_contradicting_head() -> None:
+    # #859: IA reads 25 on leaf 5 (mapped 21), our reading is blank, leaf 6 reads its 23.
+    pages = _copy_pages({leaf: 11 + 2 * leaf for leaf in range(20)})
+    pages[5] = "25 TITLE 26\n"
+    (lf,) = oi.leaves_of("x", pages, {}, {5: [], 6: [23]})[21]
+    assert lf.contradicted and not lf.neighbour and not lf.trusted
+
+
+def test_a_leaf_the_walk_reaches_by_an_off_reading_is_a_candidate_for_its_page() -> None:
+    # #859: the map gives leaf 5 columns 21/22, but its image reads 23: it prints 23/24.
+    pages = _copy_pages({leaf: 11 + 2 * leaf for leaf in range(20)})
+    pages[5] = pages[6] = ""
+    ls = oi.leaves_of("x", pages, {}, {5: [23]})
+    moved = [lf for lf in ls[23] if lf.leaf == 5]
+    assert moved and moved[0].trusted and moved[0].how == "image_head" and moved[0].cols == (23, 24)
+    assert not [lf for lf in ls[21] if lf.leaf == 5 and lf.trusted]
+    copy = oi._MappedCopy.__new__(oi._MappedCopy)
+    copy.item, copy.pages, copy.diffs = "x", pages, {}
+    copy.cmap = oi.column_map(pages)
+    copy.heads = _ReadAt({})
+    copy.heads.readings = {5: [23]}
+    assert [lf.leaf for lf in copy.leaves(23) if lf.trusted] == [5]
