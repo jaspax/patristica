@@ -363,3 +363,32 @@ def test_a_leaf_the_walk_reaches_by_an_off_reading_is_a_candidate_for_its_page()
     copy.heads = _ReadAt({})
     copy.heads.readings = {5: [23]}
     assert [lf.leaf for lf in copy.leaves(23) if lf.trusted] == [5]
+
+
+def test_walk_into_map_gap_survives_locate(monkeypatch) -> None:
+    copy = oi._MappedCopy.__new__(oi._MappedCopy)
+    copy.item, copy.pages, copy.diffs = "x", [""] * 10, {}
+    copy.cmap = {5: (21, 22), 7: (23, 24)}
+    copy.heads = _ReadAt({5: [19], 6: [21]})
+    oi._walk(None, copy, [21, 22], 5, 3)
+    assert copy.heads.seen == [5, 6]
+    monkeypatch.setattr(oi, "column_map", lambda pages: copy.cmap)
+    located = oi.leaves_of("x", copy.pages, {}, copy.heads.readings)
+    for candidates in (copy.leaves(21), located[21]):
+        assert [(lf.leaf, lf.cols, lf.how) for lf in candidates if lf.trusted] == [
+            (6, (21, 22), "image_head")]
+    copy.heads.readings.update({6: [21, 23], -1: [21], 10: [21]})
+    assert not any(lf.trusted for lf in copy.leaves(21))
+
+
+def test_page_lookup_only_scores_matching_destinations(monkeypatch) -> None:
+    copy = oi._MappedCopy.__new__(oi._MappedCopy)
+    copy.item, copy.pages, copy.diffs = "x", [str(i) for i in range(30)], {}
+    copy.cmap = {i: (11 + 2 * i, 12 + 2 * i) for i in range(30)}
+    copy.heads = _ReadAt({})
+    copy.heads.readings = {i: [span[0]] for i, span in copy.cmap.items()}
+    copy.heads.readings[6] = [22]
+    scored = []
+    monkeypatch.setattr(oi, "greek_letters", lambda text: scored.append(text) or 0)
+    assert [lf.leaf for lf in copy.leaves(21)] == [5, 6]
+    assert scored == ["5", "6"]

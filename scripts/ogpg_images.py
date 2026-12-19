@@ -519,7 +519,7 @@ class Leaf:
 
 def leaves_of(item: str, pages: list[str], diffs: dict[int, list[int]],
               heads: dict[int, list[int] | None] | None = None) -> dict[int, list[Leaf]]:
-    """Every mapped leaf of a copy, by the page (first column) it prints.
+    """Every candidate leaf of a copy, by the page (first column) it prints.
 
     ``heads`` holds our own readings of some leaves' running heads from their
     images (``Heads``): a leaf is supported when IA's OCR or our reading prints
@@ -531,9 +531,8 @@ def leaves_of(item: str, pages: list[str], diffs: dict[int, list[int]],
     heads = heads or {}
     cmap = column_map(pages)
     out: dict[int, list[Leaf]] = defaultdict(list)
-    for leaf in cmap:
-        for lf in _leaf_candidates(item, pages, cmap, diffs, heads, leaf):
-            out[page_of(lf.cols[0])].append(lf)
+    for lf in _leaf_candidates(item, pages, cmap, diffs, heads):
+        out[page_of(lf.cols[0])].append(lf)
     return out
 
 
@@ -551,15 +550,35 @@ def _relocated(span: tuple[int, int], ours: set[int]) -> tuple[int, int] | None:
 
 def _leaf_candidates(item: str, pages: list[str], cmap: dict[int, tuple[int, int]],
                      diffs: dict[int, list[int]], heads: dict[int, list[int] | None],
-                     leaf: int) -> list[Leaf]:
-    """A leaf as the map places it, and, when our reading of its head prints
-    another page (``_relocated``: the walk followed an off reading there), as
-    that page too, supported by its own head (#859)."""
-    out = [_make_leaf(item, pages, cmap, diffs, heads, leaf)]
-    moved = _relocated(cmap[leaf], set(heads.get(leaf) or ()))
-    if moved is not None:
-        out.append(Leaf(item, leaf, moved, True, greek_letters(pages[leaf]),
-                        *trust(diffs, leaf, True), image_head=True))
+                     page: int | None = None) -> list[Leaf]:
+    """Share placement between locate and read-heads. Check destinations before
+    scanning OCR text or counting text votes for a particular page."""
+    out = []
+    for leaf, span in cmap.items():
+        if page is None or page_of(span[0]) == page:
+            out.append(_make_leaf(item, pages, cmap, diffs, heads, leaf))
+    for leaf, nums in heads.items():
+        if not nums or not 0 <= leaf < len(pages):
+            continue
+        if page is not None and not any(page_of(n) == page for n in nums):
+            continue
+        if leaf in cmap:
+            moved = _relocated(cmap[leaf], set(nums))
+            if moved is None:
+                continue
+        else:
+            # A walk can land in a gap between map runs. Without a mapped
+            # span to constrain the reading, require exactly one possible page.
+            destinations = {page_of(n) for n in nums}
+            if len(destinations) != 1:
+                continue
+            first = destinations.pop()
+            if first < 1:
+                continue
+            moved = (first, first + 1)
+        if page is None or page_of(moved[0]) == page:
+            out.append(Leaf(item, leaf, moved, True, greek_letters(pages[leaf]),
+                            *trust(diffs, leaf, True), image_head=True))
     return out
 
 
@@ -748,10 +767,9 @@ class _MappedCopy:
     def leaves(self, page: int) -> list[Leaf]:
         """The candidate leaves for a page: those the map gives it, and those our
         readings of their heads relocate to it (``_leaf_candidates``)."""
-        ks = set(self.mapped(page)) | {k for k in self.heads.readings if k in self.cmap}
-        return [lf for k in sorted(ks) for lf in _leaf_candidates(
-            self.item, self.pages, self.cmap, self.diffs, self.heads.readings, k)
-            if page_of(lf.cols[0]) == page]
+        candidates = _leaf_candidates(self.item, self.pages, self.cmap, self.diffs,
+                                      self.heads.readings, page)
+        return sorted(candidates, key=lambda lf: lf.leaf)
 
     def beyond_heads(self, k: int) -> bool:
         """Whether the map at leaf ``k`` is extrapolated past the copy's last (or
