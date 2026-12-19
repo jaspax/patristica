@@ -645,3 +645,27 @@ def test_original_is_standard_falls_back_to_the_fingerprints(tmp_path: Path):
         {"work": {"genre": "apocrypha"}, "verses": [{"ref": "A.1", "text": "x"}]}),
         encoding="utf-8")
     assert mtr.original_is_standard(entry("src/prose.json"), raw, norm)
+
+
+def test_batch_translation_writes_raw_without_sync_calls(tmp_path, monkeypatch):
+    from scripts.nightly import batch
+
+    norm, raw = corpus(tmp_path, CHUNKS)
+    monkeypatch.setattr(batch, "STATE", tmp_path / "ledger")
+
+    def collect(http, work, system, prompts, schema):
+        assert work == "csel/a"
+        assert len(prompts) == 1
+        items = [{"n": n, "translation": text} for n, text in enumerate(
+            ["ON THE TRINITY", "First part. Second part.", "Third part."], 1)]
+        return {next(iter(prompts)): {
+            "choices": [{"finish_reason": "stop", "message": {
+                "content": json.dumps({"items": items})}}],
+            "usage": {"prompt_tokens": 101, "completion_tokens": 23}}}
+
+    monkeypatch.setattr(batch, "collect", collect)
+    out = mtr.translate_work("csel/a", norm, raw, tmp_path / "out", tmp_path / "partial",
+                             model="batch-sol")
+    rec = json.loads(out.read_text())
+    assert rec["machine_translation"]["model"] == "gpt-6.1-sol"
+    assert rec["paragraphs"][1]["text"] == "First part. Second part."

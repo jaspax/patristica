@@ -35,13 +35,13 @@ Usage::
 
     python -m scripts.machine_translate candidates [--lang grc lat] [--json]  # with their versions
     python -m scripts.machine_translate review-versions [--json]  # divergent enough to translate?
-    python -m scripts.machine_translate translate WORK_ID [--model local-opus] [--workers 3]
+    python -m scripts.machine_translate translate WORK_ID [--model local-sol] [--workers 3]
     python -m scripts.machine_translate stale            # MT whose original's text changed
     python -m scripts.machine_translate translate WORK_ID --update   # re-translate only that
 
-The default translator is ``local-opus`` (Claude Opus through ``claude -p`` on
-the subscription, ``docs/translation-backends.md``): its usage windows are
-logged, never enforced. ``--model opus`` / ``sol`` use the APIs and cost money.
+The default translator is ``local-sol`` (Sol through ``omp -p`` on
+the subscription, ``docs/translation-backends.md``). The nightly budget samples
+usage separately. ``--model sol`` uses the paid API.
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ from scripts.translate import BulkTranslation
 log = logging.getLogger(__name__)
 
 MT_SOURCE = "mt-eng"
-DEFAULT_MODEL = "local-opus"
-TRANSLATORS = ("local-opus", "opus", "sol")
+DEFAULT_MODEL = "local-sol"
+TRANSLATORS = ("local-sol", "sol", "batch-sol")
 # Bump when DOCUMENT_SYSTEM or the request layout changes: it is recorded with each work.
 PROMPT_VERSION = "document-2026-10-29"
 # An MT assembled from the per-chunk search translations (#426): placeholder
@@ -456,11 +456,35 @@ def translate_work(work_id: str, input_dir: Path, raw_dir: Path, output_dir: Pat
     spent: list[dict] = []
     failures: list[str] = []
 
+    if model == "batch-sol" and todo:
+        from scripts.nightly.batch import collect, state_path
+
+        try:
+            ledger = state_path(work_id)
+            # A restarted batch must reproduce its original input, including
+            # rows already collected, but omit work cached before submission.
+            keys = (json.loads(ledger.read_text())["keys"] if ledger.exists()
+                    else [r.key for r in todo])
+            by_key = {r.key: r for r in requests}
+            batch = collect(clients.http, work_id, system,
+                            {k: request_text(by_key[k]) for k in keys}, BulkTranslation)
+        except Exception as exc:
+            raise MachineTranslateError(f"{work_id}: {exc}") from exc
+
     def one(req: Request) -> None:
         reason = None
-        for attempt in (1, 2):
+        for attempt in ((1,) if model == "batch-sol" else (1, 2)):
             try:
-                parsed, usage = clients.call(model, system, request_text(req), BulkTranslation)
+                if model == "batch-sol":
+                    reply = batch[req.key]
+                    choice = reply["choices"][0]
+                    if choice["finish_reason"] != "stop":
+                        raise ValueError(choice["finish_reason"])
+                    parsed = BulkTranslation.model_validate_json(choice["message"]["content"])
+                    usage = {"model": model, "input": reply["usage"]["prompt_tokens"],
+                             "output": reply["usage"]["completion_tokens"]}
+                else:
+                    parsed, usage = clients.call(model, system, request_text(req), BulkTranslation)
             except Exception as e:  # noqa: BLE001 - logged, retried once, then the work fails
                 reason = f"{type(e).__name__}: {e}"
             else:
@@ -496,6 +520,12 @@ def translate_work(work_id: str, input_dir: Path, raw_dir: Path, output_dir: Pat
     date = time.strftime("%Y-%m-%d")
     _write_json(out, raw_record(entry, units, english, standard, " + ".join(served), date,
                                 len(requests)))
+    if model == "batch-sol":
+        from scripts.nightly.batch import save, state_path
+
+        ledger = state_path(work_id)
+        if ledger.exists():
+            save(ledger, {**json.loads(ledger.read_text()), "collected": True})
     partial_path.unlink(missing_ok=True)
     report = limits_report(spent)
     log.info("%s → %s (%d requests sent, $%.2f%s)", work_id, out, len(spent), cost(spent),
