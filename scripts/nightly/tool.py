@@ -1,6 +1,8 @@
 """Restricted operations for the unattended omp coordinator."""
 
+import hashlib
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -55,12 +57,18 @@ def run(args):
         raise PermissionError("Command outside nightly policy")
     if argv[:7] == ["uv", "--directory", ".claude/worktrees/nightly-mt", "run",
                     "python", "-m", "scripts.machine_translate"] and argv[7:8] == ["translate"]:
-        if "--model" not in argv or argv[argv.index("--model") + 1:] != ["local-sol"]:
-            raise PermissionError("End translation commands with --model local-sol")
-        # Until origin/master includes local-sol, use the launcher's translation
-        # scripts with the worktree's patristica package, data and environment.
+        model = "batch-sol" if os.environ.get("NIGHTLY_BATCH_DATE") else "local-sol"
+        if len(argv) < 11 or argv[8].startswith("-") or argv[-2:] != ["--model", model] or "--" in argv:
+            raise PermissionError(f"End translation commands with --model {model}")
+        # A pending paid batch can be collected on a later night. Never
+        # retranslate the same work on the subscription while it is in flight.
+        ledger = ROOT / ".git/nightly-batches" / (hashlib.sha256(argv[8].encode()).hexdigest() + ".json")
+        if ledger.exists():
+            model = argv[-1] = "batch-sol"
+        # The launcher owns the paid ledger and reads its .env here. Import
+        # its scripts while keeping patristica and corpus paths in the worktree.
         worker = ROOT / argv[2] / "scripts/machine_translate.py"
-        if "local-sol" not in worker.read_text():
+        if model == "batch-sol" or "local-sol" not in worker.read_text():
             argv[5:7] = ["-c", "import runpy, scripts; "
                          "scripts.__path__.insert(0, '../../../scripts'); "
                          "runpy.run_module('scripts.machine_translate', run_name='__main__')"]

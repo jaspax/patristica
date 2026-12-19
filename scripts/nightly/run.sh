@@ -45,16 +45,34 @@ model="${NIGHTLY_MODEL:-openai-codex/gpt-6.1-sol}"
 uv run python -c 'from scripts.nightly_budget import probe; probe()' ||
     fail "cannot read OpenAI subscription usage from omp"
 
+unset NIGHTLY_BATCH_DATE
+translator=local-sol
+night=$(TZ=America/Chicago date -d "12 hours ago" +%F)
+if [[ -f .git/nightly-batch-date && $(<.git/nightly-batch-date) == "$night" ]]; then
+    export NIGHTLY_BATCH_DATE="$night"
+    translator=batch-sol
+    uv run python -c 'from patristica.embedders import env_key; assert env_key("OPENAI_API_KEY")' ||
+        fail "missing OpenAI API key for Batch"
+fi
 if [[ "${1:-}" == "--check" ]]; then
-    echo "nightly-mt: checks passed"
+    echo "nightly-mt: checks passed ($model, $translator)"
     exit 0
 fi
 
+pending=$(python3 -c '
+import json, pathlib
+for path in pathlib.Path(".git/nightly-batches").glob("*.json"):
+    state = json.loads(path.read_text())
+    if state.get("id") and not state.get("collected"):
+        print(state["work"])
+')
 name="nightly-mt-$(date +%F)"
-echo "$(stamp) starting $name ($model)" >>"$log"
+echo "$(stamp) starting $name ($model, $translator)" >>"$log"
 # Keep the process under systemd supervision. Only the restricted nightly
 # tool may run commands or modify files.
 omp --print --model "$model" --no-extensions --no-skills --no-rules --no-context-files \
     --extension ./scripts/nightly/tool.ts --tools nightly,read,grep,glob \
-    "Run tonight's job now as coordinator $model. Follow these instructions:
+    "Run tonight's job now as coordinator $model. The selected translator is $translator. First resume these previously submitted works if still untranslated: $pending
+The nightly tool automatically collects their paid results using the normal translation command.
+Follow these instructions:
 $(cat .claude/skills/nightly-translate/SKILL.md)" >>"$log" 2>&1 || fail "omp failed (see above)"

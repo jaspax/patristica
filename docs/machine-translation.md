@@ -144,3 +144,23 @@ systemctl --user list-timers patristica-nightly-mt.timer     # next run
   - `logs/nightly-mt-{date}-{HHMM}.md` (each run's report);
   - `logs/openai-usage.jsonl`.
 - Unfinished works wait in `logs/mt-partial/` and are resumed first the next night.
+
+### Authorizing one paid Batch API night
+
+In the main checkout, write the Central start date with
+`TZ=America/Chicago date +%F > .git/nightly-batch-date` and verify with
+`scripts/nightly/run.sh --check`. It should show `batch-sol`. This local opt-in
+expires for the next scheduled start. The coordinator stays on the subscription.
+The translator reads `OPENAI_API_KEY` from the environment or main checkout's
+`.env`. It submits each work as one JSONL batch to OpenAI and never falls back
+to synchronous calls. The subscription projection covers the coordinator only.
+
+The launcher uses a $5 submission budget per authorized night. It reserves
+the full output limit and a conservative input estimate at Sol Batch rates
+($1/$5 per million input/output tokens), then reconciles successful requests
+using returned usage. This is a local estimate, not a billing limit at OpenAI.
+The ledger in `.git/nightly-batches/` survives worktree removal. Batch processing
+can take 24 hours. Repeat the same translation command to collect results.
+The next nightly session also gets a list of outstanding works. If a submission
+is unconfirmed, reconcile the ledger's input file ID against OpenAI's batch
+dashboard before retrying to avoid paying twice.

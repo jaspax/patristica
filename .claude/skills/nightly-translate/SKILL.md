@@ -17,7 +17,7 @@ Your job tonight:
 - open **one PR for the night** at the end (the owner reviews a night at a time; 15 PRs a night was too much clicking);
 - **act on Copilot's review** of tonight's PR, and of earlier nights' PRs it reviewed after their night ended (section 6), so the owner doesn't have to ask;
 - leave **nothing behind locally**: the worktree is detached (no local branches), and you remove it once everything is pushed;
-- post **one report comment on issue #429**. Then stop. You are a coordinator, so keep your own token use small: `scripts.machine_translate` does the translating (Sol through `local-sol`), and `scripts.nightly_budget` does the arithmetic. Don't read whole works into your context.
+- post **one report comment on issue #429**. Then stop. You are a coordinator, so keep your own token use small: `scripts.machine_translate` does the translating (Sol via the translator selected by the launcher), and `scripts.nightly_budget` does the arithmetic. Don't read whole works into your context.
 
 **Never:**
 - translate with `--model sol` because it uses the paid API;
@@ -121,8 +121,9 @@ Let `W` be the work id, `N` its characters and `P` its normalized path (from the
 3. (No branch to make: the worktree stays detached, and each work is one more commit on it.)
 4. Translate, waiting for the command to finish:
    ```bash
-   uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate translate W --partial-dir ../../../logs/mt-partial --workers 3 --model local-sol
+   uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate translate W --partial-dir ../../../logs/mt-partial --workers 3 --model {translator}
    ```
+   - Replace `{translator}` with the launcher's selected translator. In `batch-sol` mode the coordinator alone uses subscription quota. Never switch to another backend. The paid submission budget is $5 for the night. On "Batch pending", repeat the same command to collect the same batch, allowing time to finish the report. If the deadline is near, report the pending work ID and batch ID for collection next time. Stop submitting when the budget is reached or a submission is unconfirmed. Record the batch IDs in the report.
    - Choose a smaller work if it may run past the deadline. Finished requests stay in `logs/mt-partial/` for the next night.
 5. `uv run python -m scripts.nightly_budget sample --tag after --work W`
 6. If the run failed, note why and go to the next work. Don't retry a failed work more than once a night.

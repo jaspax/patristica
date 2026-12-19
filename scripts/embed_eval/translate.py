@@ -66,7 +66,7 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Model:
-    vendor: Literal["omp", "anthropic", "openai", "claude-cli", "ollama"]
+    vendor: Literal["batch", "omp", "anthropic", "openai", "claude-cli", "ollama"]
     model_id: str
     price_in: float  # USD per million tokens
     price_out: float
@@ -80,6 +80,7 @@ MODELS: dict[str, Model] = {
     "sonnet": Model("anthropic", "claude-sonnet-5-5", 2.00, 10.00),
     "opus": Model("anthropic", "claude-opus-5-5", 4.00, 20.00),
     "sol": Model("openai", "gpt-6.1-sol", 2.00, 10.00),
+    "batch-sol": Model("batch", "gpt-6.1-sol", 1.00, 5.00),
     "local-sol": Model("omp", "gpt-6.1-sol", 0.0, 0.0),
     "local-opus": Model("claude-cli", "claude-opus-5-5", 0.0, 0.0),
     "local-haiku": Model("claude-cli", "claude-haiku-5-5", 0.0, 0.0),  # usage probe
@@ -247,6 +248,8 @@ class Clients:
     def call(self, name: str, system: str, user: str, schema: type[BaseModel],
              effort: str | None = None) -> tuple[BaseModel, dict]:
         m = MODELS[name]
+        if m.vendor == "batch":
+            raise ValueError("Use the nightly batch submitter")
         if m.vendor == "omp":
             prompt = system + "\nReturn only JSON matching this schema:\n" + json.dumps(
                 schema.model_json_schema())
