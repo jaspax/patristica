@@ -66,7 +66,7 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Model:
-    vendor: Literal["anthropic", "openai", "claude-cli", "ollama"]
+    vendor: Literal["omp", "anthropic", "openai", "claude-cli", "ollama"]
     model_id: str
     price_in: float  # USD per million tokens
     price_out: float
@@ -80,6 +80,7 @@ MODELS: dict[str, Model] = {
     "sonnet": Model("anthropic", "claude-sonnet-5-5", 2.00, 10.00),
     "opus": Model("anthropic", "claude-opus-5-5", 4.00, 20.00),
     "sol": Model("openai", "gpt-6.1-sol", 2.00, 10.00),
+    "local-sol": Model("omp", "gpt-6.1-sol", 0.0, 0.0),
     "local-opus": Model("claude-cli", "claude-opus-5-5", 0.0, 0.0),
     "local-haiku": Model("claude-cli", "claude-haiku-5-5", 0.0, 0.0),  # usage probe
     # Ollama Cloud on the subscription (usage limits, no per-token bill); the
@@ -246,6 +247,17 @@ class Clients:
     def call(self, name: str, system: str, user: str, schema: type[BaseModel],
              effort: str | None = None) -> tuple[BaseModel, dict]:
         m = MODELS[name]
+        if m.vendor == "omp":
+            prompt = system + "\nReturn only JSON matching this schema:\n" + json.dumps(
+                schema.model_json_schema())
+            result = subprocess.run(
+                ["omp", "--print", "--model", f"openai-codex/{m.model_id}",
+                 "--no-tools", "--no-session", "--no-context-files", "--no-skills",
+                 "--no-rules", "--system-prompt", prompt],
+                input=user, text=True, capture_output=True, check=True, timeout=900)
+            # Print mode supplies no token counts. The subscription has zero API cost.
+            return schema.model_validate_json(result.stdout), {
+                "model": name, "served_by": m.model_id, "input": 0, "output": 0}
         if m.vendor == "anthropic":
             return self._anthropic(name, m, system, user, schema, effort)
         if m.vendor == "claude-cli":

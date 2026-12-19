@@ -1,6 +1,6 @@
 # Machine translations
 
-Patristica gives an English **machine translation (MT)** to works the library has no English version of (#422). There are about 2,150 such works, some 284M characters, nearly all Latin and Greek. They are translated gradually, on the Claude subscription, by a nightly agent (#425). This page covers what qualifies, what an MT is in the data, and how it moves through the pipeline. Choosing a translator and watching usage is `docs/translation-backends.md`.
+Patristica gives an English **machine translation (MT)** to works the library has no English version of (#422). There are about 2,150 such works, some 284M characters, nearly all Latin and Greek. They are translated gradually, on the OpenAI subscription, by a nightly agent (#425). This page covers what qualifies, what an MT is in the data, and how it moves through the pipeline. Choosing a translator and watching usage is `docs/translation-backends.md`.
 
 ## What gets translated
 
@@ -60,7 +60,7 @@ Whether a work is MT is decided by its `source_id` (`patristica.sources.MACHINE_
 
 A work is all or nothing. Finished requests are kept in `logs/mt-partial/` (gitignored), so a work that stops resumes where it left off, and the raw file is written only when every request is done.
 
-The default translator is `local-opus`, Claude Opus through `claude -p` on the subscription. Its 5-hour and 7-day usage is logged but never enforced. `--model opus` and `--model sol` use the APIs and cost money.
+The default translator is `local-sol`, GPT-6.1 Sol via `omp` on the OpenAI subscription. The nightly budget samples both usage windows. The optional `--model sol` uses the paid OpenAI API.
 
 **Staleness.** When an original's text changes, `scripts.machine_translate stale` lists the MT works whose paragraphs no longer match, and `translate WORK_ID --update` re-translates only the requests with a changed paragraph. A change that only moves derived verses doesn't make an MT stale, since its units are paragraphs.
 
@@ -91,22 +91,22 @@ The reader shows every MT with a short notice: the English was machine-translate
 
 ## Nightly runs
 
-MTs are made by a nightly agent on the Claude subscription, while the owner is away (about 22:00–07:00 US Central, #425).
+MTs are made by a nightly agent on the OpenAI subscription, while the owner is away (about 22:00–07:00 US Central, #425).
 
 **How a night goes:**
 1. A systemd user timer starts `scripts/nightly/run.sh` at 22:15 America/Chicago.
-2. The script checks the tools (`gh` logged in, `claude` and `uv` on PATH). The main checkout may be busy, with a pipeline run in progress or uncommitted changes: the agent uses it only for `logs/` and its budget, and reads and writes the corpus in its own worktree off `origin/master`, where `scripts.data pull --job mt` materializes every normalized work file (copied from the shared `.git/lfs` store; only objects missing there are downloaded). `scripts.machine_translate` runs there too, so a night translates master's text with master's code.
-3. It starts a background Claude Code session (`claude --bg`; the coordinator's model is `NIGHTLY_MODEL` in the service file, Opus by default, since Sonnet missed judgement steps in the pilots, #429) running the project skill `/nightly-translate` (`.claude/skills/nightly-translate/SKILL.md`), with `--permission-mode dontAsk`. Only what `.claude/settings.json` allows runs, and anything else is denied, never left waiting on a prompt.
+2. The script checks the tools (`gh` logged in, `omp`, `python3` and `uv` on PATH, OpenAI usage available). The main checkout may be busy, with a pipeline run in progress or uncommitted changes: the agent uses it only for `logs/` and its budget, and reads and writes the corpus in its own worktree off `origin/master`, where `scripts.data pull --job mt` materializes every normalized work file (copied from the shared `.git/lfs` store; only objects missing there are downloaded). `scripts.machine_translate` runs there too, using the launcher's translation scripts if master still lacks `local-sol`.
+3. The service runs `omp --print` with `.claude/skills/nightly-translate/SKILL.md`. The coordinator defaults to `openai-codex/gpt-6.1-sol` using the systemd user's ChatGPT login in omp. Check it with `omp usage --provider openai-codex`. Override the coordinator with `NIGHTLY_MODEL`. The nightly tool checks commands and file changes against `.claude/settings.json` and executes commands without a shell.
 
 **What the agent does:**
-- **Budgets**, using `scripts.nightly_budget`. `sample` records the usage windows in `logs/usage.jsonl`, and `plan [--chars N]` projects the night:
+- **Budgets**, using `scripts.nightly_budget`. `sample` records the usage windows in `logs/openai-usage.jsonl`, and `plan [--chars N]` projects the night:
   - the 06:30 deadline;
   - the 5-hour window to its reset;
   - a weekly allowance that leaves the owner's measured daytime use until the weekly reset, plus a margin;
   - usage and time per 1k characters, measured from earlier works.
   The decision is the agent's (`docs/translation-backends.md`).
 - **Chooses works** by judgement: important works first, widely translated ones later, clean editions, public-domain English reported on #341 instead of translated.
-- **Translates each work** with `scripts.machine_translate` (`local-opus`) in the worktree `.claude/worktrees/nightly-mt`, spot-checks it, and commits it as **one commit on tonight's branch** `mt/{date}-{HHMM}`, pushed after every work. At the end it opens **one PR for the night** (label `machine-translation`, template `machine_translation.md`), with a section per work; the commits tab reviews them one at a time.
+- **Translates each work** with `scripts.machine_translate` (`local-sol`) in the worktree `.claude/worktrees/nightly-mt`, spot-checks it, and commits it as **one commit on tonight's branch** `mt/{date}-{HHMM}`, pushed after every work. At the end it opens **one PR for the night** (label `machine-translation`, template `machine_translation.md`), with a section per work; the commits tab reviews them one at a time.
 - **Curates as it reads:**
   - It samples derived ancient versions against their original, and adds exceptions for those that diverge in ways that matter (`mt_exceptions.csv`).
   - It files `data-quality` issues for problems in a source, searching first.
@@ -139,8 +139,8 @@ systemctl --user list-timers patristica-nightly-mt.timer     # next run
 - Pause: `systemctl --user disable --now patristica-nightly-mt.timer`.
 - See the runs:
   - issue #429;
-  - `claude agents` (sessions named `nightly-mt-{date}`; `claude logs` / `claude attach` for one);
-  - `logs/nightly-mt-runs.log` (start lines and start failures);
+  - `systemctl --user status patristica-nightly-mt.service`;
+  - `logs/nightly-mt-runs.log` (start lines, omp output and failures);
   - `logs/nightly-mt-{date}-{HHMM}.md` (each run's report);
-  - `logs/usage.jsonl`.
+  - `logs/openai-usage.jsonl`.
 - Unfinished works wait in `logs/mt-partial/` and are resumed first the next night.

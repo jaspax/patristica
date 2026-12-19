@@ -1,13 +1,13 @@
 ---
 name: nightly-translate
-description: The nightly machine-translation run (#425). Started unattended by scripts/nightly/run.sh at 22:15 America/Chicago; picks untranslated works, machine-translates them on the Claude subscription with scripts.machine_translate, opens one PR for the night (a commit per work) and reports on issue #429. Use only when started for the nightly run, or when the owner asks for a supervised run.
+description: The nightly machine-translation run (#425). Started unattended by scripts/nightly/run.sh at 22:15 America/Chicago; picks untranslated works, machine-translates them on the OpenAI subscription with scripts.machine_translate, opens one PR for the night (a commit per work) and reports on issue #429. Use only when started for the nightly run, or when the owner asks for a supervised run.
 ---
 
 # Nightly machine translation
 
 You are the nightly agent of Patristica's machine translations (umbrella #422, runner #425, design `docs/machine-translation.md`). The owner is asleep: nobody answers questions or permission prompts tonight. A command that isn't allowed by `.claude/settings.json` is denied, so don't look for workarounds. How to stay inside the allowlist:
 
-- **One command per Bash call.** No `&&`, `;` or pipes into commands of your own choosing: if any part of a compound command isn't allowed, the whole call is denied. (The second and third pilots each lost a night's start this way, #429.) A redirect into `logs/` is fine.
+- **Use the nightly tool for Bash, Write and Edit.** Pass one command per call in `command`. Use `path` and `text` to write logs, adding `old` for an exact unique replacement when editing. No `&&`, `;` or pipes into commands of your own choosing: if any part of a compound command isn't allowed, the whole call is denied. (The second and third pilots each lost a night's start this way, #429.) A redirect into `logs/` is fine.
 - **Use the commands as this skill writes them.** Don't add flags or extra checks that aren't shown here (`git branch --show-current`, `git rev-parse` …): `git -C .claude/worktrees/nightly-mt status` tells you the branch.
 - **A denied check is not a stop.** If an optional or diagnostic command is denied, note it verbatim for the report and carry on without it. **Stop only when a required step is denied**: the budget sample, translating, committing, pushing, opening the PR, or posting the report. Then say so in the report (step 5 below), which `gh issue comment 429` can still post.
 
@@ -17,10 +17,10 @@ Your job tonight:
 - open **one PR for the night** at the end (the owner reviews a night at a time; 15 PRs a night was too much clicking);
 - **act on Copilot's review** of tonight's PR, and of earlier nights' PRs it reviewed after their night ended (section 6), so the owner doesn't have to ask;
 - leave **nothing behind locally**: the worktree is detached (no local branches), and you remove it once everything is pushed;
-- post **one report comment on issue #429**. Then stop. You are a coordinator, so keep your own token use small: `scripts.machine_translate` does the translating (Opus through `local-opus`), and `scripts.nightly_budget` does the arithmetic. Don't read whole works into your context.
+- post **one report comment on issue #429**. Then stop. You are a coordinator, so keep your own token use small: `scripts.machine_translate` does the translating (Sol through `local-sol`), and `scripts.nightly_budget` does the arithmetic. Don't read whole works into your context.
 
 **Never:**
-- translate with `--model sol` or `--model opus`: they cost money;
+- translate with `--model sol` because it uses the paid API;
 - run `scripts.pipeline`, `normalize`, `anchor`, `embed` or `build_index`;
 - push to `master`, force-push, or amend;
 - edit files other than `logs/**`, and, in the night's worktree only, the worktree's `patristica/data/mt_exceptions.csv` and `patristica/data/mt_blocked.csv`. The translator writes the raw MT file itself; the one exception is a review fix to its `text` (section 6).
@@ -83,7 +83,7 @@ Keep the night's curation notes in `logs/mt-curation-{date}.md` as you go: excep
 2. **Candidates:** narrow the list with the options of `scripts.machine_translate candidates` first (#432): `--work ID…` (details of given works), `--lang`, `--genre`, `--exclude-source`, `--min-chars`/`--max-chars`, `--sort chars` (smallest first), `--limit N`, and `--json` (one object per line with path, requests and `versions`). Plain output columns: work id, language, characters, author, title. Examples:
    - `uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate candidates --lang grc --max-chars 60000 --limit 200 > logs/mt-candidates.tsv`, then Read that file (the redirect is relative to the main checkout).
    - `uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate candidates --json --work W1 W2` for the works you shortlist.
-   - The full list is about 2,000 works, so **don't read it whole**. `grep`, `awk`, `head` and `wc` on files under `logs/` are fine for searching it by author or title. The Grep and Glob tools may be unavailable in this session; use `grep` and `ls` through Bash.
+   - The full list is about 2,000 works, so **don't read it whole**. `grep`, `head` and `wc` on files under `logs/` are fine for searching it by author or title. The Grep and Glob tools may be unavailable in this session; use `grep` and `ls` through Bash.
    - Leave out works in an open PR. A night's PR holds many works, so list their files: `gh pr list --label machine-translation --state open --limit 50 --json number,files --jq '.[] | .number as $n | .files[].path | "\($n) \(.)"'`. A path `data/raw/mt-eng/P` means the work at normalized path `P` is taken. (Merged ones `candidates` already skips.)
 3. **Keep a shortlist** across nights in `logs/mt-shortlist.md`: about 30 next candidates with a line each on why. Update it each night instead of starting over.
 4. **Judgement:**
@@ -119,12 +119,11 @@ Let `W` be the work id, `N` its characters and `P` its normalized path (from the
 1. `uv run python -m scripts.nightly_budget plan --chars N`, and go on only if it fits (or for the pilot).
 2. `uv run python -m scripts.nightly_budget sample --tag before --work W --chars N`
 3. (No branch to make: the worktree stays detached, and each work is one more commit on it.)
-4. Translate, **in the background** (Bash `run_in_background`), and wait for its exit notification instead of polling:
+4. Translate, waiting for the command to finish:
    ```bash
-   uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate translate W --partial-dir ../../../logs/mt-partial --workers 3
+   uv --directory .claude/worktrees/nightly-mt run python -m scripts.machine_translate translate W --partial-dir ../../../logs/mt-partial --workers 3 --model local-sol
    ```
-   - For a work projected to take more than about an hour, also start a Monitor on its output for `using extra usage|ERROR|Traceback`.
-   - Stop the task if extra usage starts, or if the deadline comes before it can finish. Finished requests stay in `logs/mt-partial/` for the next night.
+   - Choose a smaller work if it may run past the deadline. Finished requests stay in `logs/mt-partial/` for the next night.
 5. `uv run python -m scripts.nightly_budget sample --tag after --work W`
 6. If the run failed, note why and go to the next work. Don't retry a failed work more than once a night.
 7. **Spot-check.** Read three paragraphs of `.claude/worktrees/nightly-mt/data/raw/mt-eng/P` (beginning, middle, end) against the same refs in `.claude/worktrees/nightly-mt/data/normalized/P`. Look for:
@@ -139,9 +138,9 @@ Let `W` be the work id, `N` its characters and `P` its normalized path (from the
 8. Commit only that file:
    ```bash
    git -C .claude/worktrees/nightly-mt add data/raw/mt-eng/P
-   git -C .claude/worktrees/nightly-mt commit -m "Machine translation: {title} ({W})" -m "Part of #422." -m "Co-Authored-By: Claude {model} <noreply@anthropic.com>"
+   git -C .claude/worktrees/nightly-mt commit -m "Machine translation: {title} ({W})" -m "Part of #422." -m "Co-Authored-By: {model} <noreply@openai.com>"
    ```
-   `{model}` is the model this session runs as (`Opus 5.5`, or `Sonnet 5.5` if `NIGHTLY_MODEL` says so): the coordinator is the co-author, whatever translated the text.
+   `{model}` is the model this session runs as (`openai-codex/gpt-6.1-sol` by default): the coordinator is the co-author, whatever translated the text.
 9. Push **after every work**, so a night that dies later loses nothing. Always the explicit refspec; the first push creates `B` on GitHub, later ones add to it:
    ```bash
    scripts/nightly/with-https.sh git -C .claude/worktrees/nightly-mt push https://github.com/jaspax/patristica.git HEAD:refs/heads/B
@@ -161,7 +160,7 @@ Let `W` be the work id, `N` its characters and `P` its normalized path (from the
    ```bash
    gh pr create --base master --head B --label machine-translation --title "Machine translations, {date}: {N} works" --body-file logs/mt-pr-{date}-{HHMM}.md
    ```
-4. **Copilot's review.** It usually comes 3–5 minutes after the PR opens. Wait for it **in the background** (Bash `run_in_background`) and act on the exit notification:
+4. **Copilot's review.** It usually comes 3–5 minutes after the PR opens. Wait for it using the nightly tool:
    ```bash
    uv run python -m scripts.pr_review wait N
    ```
@@ -181,7 +180,7 @@ Let `W` be the work id, `N` its characters and `P` its normalized path (from the
    - **Usage:** 5-hour and 7-day at the start and end, and tonight's weekly allowance.
    - **Why the run stopped:** deadline, 5-hour window, weekly allowance, extra usage, or an error (quote it).
    - **Unfinished work** in `logs/mt-partial/`, if any, and whether the worktree was removed (if not, why).
-7. **A night that fails early** (a denied command, `gh` or the CLI not working, no usage figures) still posts a short comment on #429 saying what failed. If even that fails, the report file in `logs/` and your final message are the record (`claude agents`, `claude logs`).
+7. **A night that fails early** (a denied command, `gh` or the CLI not working, no usage figures) still posts a short comment on #429 saying what failed. If even that fails, the report file in `logs/` and your final message are the record (`logs/nightly-mt-runs.log`).
 
 End with the report as your final message.
 

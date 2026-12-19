@@ -1,15 +1,13 @@
-# Nightly machine translation (#425): starts the background agent and exits.
+# Nightly machine translation (#425).
 # Install: docs/machine-translation.md -> "Nightly runs".
 [Unit]
-Description=Patristica nightly machine translation (starts a background Claude session)
+Description=Patristica nightly machine translation (omp coordinator)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
+Type=exec
 WorkingDirectory=%h/vibe-coding/patristica
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-# The coordinating agent's model (run.sh defaults to opus; sonnet is cheaper
-# but missed judgement steps in the pilots, #429).
-Environment=NIGHTLY_MODEL=opus
+# Override the coordinator with Environment=NIGHTLY_MODEL=openai-codex/gpt-6.1-sol
 ExecStart=%h/vibe-coding/patristica/scripts/nightly/run.sh

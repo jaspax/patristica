@@ -35,13 +35,13 @@ Usage::
 
     python -m scripts.machine_translate candidates [--lang grc lat] [--json]  # with their versions
     python -m scripts.machine_translate review-versions [--json]  # divergent enough to translate?
-    python -m scripts.machine_translate translate WORK_ID [--model local-opus] [--workers 3]
+    python -m scripts.machine_translate translate WORK_ID [--model local-sol] [--workers 3]
     python -m scripts.machine_translate stale            # MT whose original's text changed
     python -m scripts.machine_translate translate WORK_ID --update   # re-translate only that
 
-The default translator is ``local-opus`` (Claude Opus through ``claude -p`` on
-the subscription, ``docs/translation-backends.md``): its usage windows are
-logged, never enforced. ``--model opus`` / ``sol`` use the APIs and cost money.
+The default translator is ``local-sol`` (Sol through ``omp -p`` on
+the subscription, ``docs/translation-backends.md``). The nightly budget samples
+usage separately. ``--model sol`` uses the paid API.
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ from scripts.translate import BulkTranslation
 log = logging.getLogger(__name__)
 
 MT_SOURCE = "mt-eng"
-DEFAULT_MODEL = "local-opus"
-TRANSLATORS = ("local-opus", "opus", "sol")
+DEFAULT_MODEL = "local-sol"
+TRANSLATORS = ("local-sol", "sol")
 # Bump when DOCUMENT_SYSTEM or the request layout changes: it is recorded with each work.
 PROMPT_VERSION = "document-2026-10-29"
 # An MT assembled from the per-chunk search translations (#426): placeholder
