@@ -42,8 +42,13 @@ model="${NIGHTLY_MODEL:-openai-codex/gpt-6.1-sol}"
 [[ "$model" =~ ^openai-codex/[a-z0-9.-]+$ ]] || fail "expected an openai-codex model"
 [[ -r scripts/nightly/tool.ts && -r scripts/nightly/tool.py && -r .claude/settings.json ]] ||
     fail "missing nightly tools or permissions"
-uv run python -c 'from scripts.nightly_budget import probe; probe()' ||
+if ! uv run python -c 'from scripts.nightly_budget import probe; probe()'; then
+    if [[ "${1:-}" != "--check" ]]; then
+        gh issue comment 429 --body "$(stamp) Nightly MT did not start: cannot read OpenAI subscription usage from omp." >>"$log" 2>&1 ||
+            echo "$(stamp) unable to post the failure report to #429" >>"$log"
+    fi
     fail "cannot read OpenAI subscription usage from omp"
+fi
 
 unset NIGHTLY_BATCH_DATE
 translator=local-sol
