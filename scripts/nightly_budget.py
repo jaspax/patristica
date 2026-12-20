@@ -1,12 +1,11 @@
 """
 Usage samples and the night's budget for the nightly machine-translation agent (#425).
 
-The nightly agent (``.claude/skills/nightly-translate``) runs on the Claude
+The nightly agent (``.claude/skills/nightly-translate``) runs on the OpenAI
 subscription, which it shares with the owner's daytime work. This script gives
 it numbers; it decides nothing (``docs/translation-backends.md``):
 
-- ``sample`` probes the subscription's usage windows with one tiny local
-  Claude request and appends it to ``logs/usage.jsonl`` (gitignored), tagged
+- ``sample`` probes the subscription's usage windows with ``omp usage`` and appends it to ``logs/openai-usage.jsonl`` (gitignored), tagged
   ``start`` / ``end`` for the night or ``before`` / ``after`` around a work.
 - ``plan`` reads that log and prints the night's projection as JSON: the
   deadline, both windows, the owner's measured daytime use, the night's weekly
@@ -29,11 +28,12 @@ import argparse
 import json
 import math
 import statistics
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-LOG = Path("logs/usage.jsonl")
+LOG = Path("logs/openai-usage.jsonl")
 TZ = ZoneInfo("America/Chicago")
 DEADLINE = (6, 30)           # local time the night's work must be finished by
 MARGIN = 0.05                # of the 7-day window, never spent at night
@@ -47,16 +47,23 @@ def now_utc() -> datetime:
 
 
 def probe() -> dict:
-    """The subscription's usage windows now, from one tiny local Claude request."""
-    from pydantic import BaseModel
-
-    from scripts.embed_eval.translate import Clients
-
-    class Ok(BaseModel):
-        ok: bool
-
-    _, usage = Clients().call("local-haiku", "Answer with ok: true.", "ok?", Ok)
-    return usage.get("limits") or {}
+    """Read both windows from the same Codex account, failing closed on ambiguity."""
+    result = subprocess.run(
+        ["omp", "usage", "--provider", "openai-codex", "--json"],
+        check=True, capture_output=True, text=True, timeout=60)
+    reports = [r for r in json.loads(result.stdout)["reports"]
+               if r["provider"] == "openai-codex"]
+    if len(reports) != 1:
+        raise RuntimeError("Expected one logged-in OpenAI Codex account")
+    windows = {item["window"]["id"]: item for item in reports[0]["limits"]}
+    limits = {}
+    for key, name in (("5h", "five_hour"), ("7d", "seven_day")):
+        window = windows[key]
+        used = window["amount"]["usedFraction"]
+        if not 0 <= used <= 1:
+            raise ValueError(f"Invalid {key} utilization")
+        limits[name] = {"utilization": used, "resets_at": window["window"]["resetsAt"] / 1000}
+    return limits
 
 
 def sample(tag: str, limits: dict, at: datetime, work: str | None = None,
